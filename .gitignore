@@ -6,3 +6,5 @@ __pycache__/
 *.pyd
 *.vscode
 .ruff_cache/
+.github/instructions/
+.pytest_cache/

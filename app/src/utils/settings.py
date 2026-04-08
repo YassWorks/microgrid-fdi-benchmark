@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     """Centralized settings management."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-    
+
     app_env: str = os.getenv("ENV", "development").lower()
 
     prefix: str = "/app/.cache/microgrid"
