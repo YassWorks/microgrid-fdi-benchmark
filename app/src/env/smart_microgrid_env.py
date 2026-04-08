@@ -13,6 +13,10 @@ from app.src.env.components.power_balance import compute_balance
 from app.src.env.components.pricing import generate_price
 from app.src.env.components.weather import generate_weather
 from app.src.utils.noise import add_noise
+from app.src.utils.logger import get_logger
+
+
+logger = get_logger(__name__)
 
 
 class SmartMicrogridEnv(gym.Env):
@@ -46,11 +50,18 @@ class SmartMicrogridEnv(gym.Env):
         self.observation_space = spaces.Box(
             low=0, high=100, shape=(7,), dtype=np.float32
         )
+        logger.info(
+            "SmartMicrogridEnv initialized with battery capacity: %s, solar capacity: %s, wind capacity: %s, CHP capacity: %s, grid limit: %s",
+        )
 
     def reset(self, seed=None, options=None, reset_battery: Battery = Battery()):
         # Reset the environment to an initial state
         self.time = 0
         self.battery = reset_battery
+        logger.debug(
+            "Environment reset: time set to 0, battery state of charge reset to %s",
+            self.battery.soc,
+        )
         return self._get_obs(), {}
 
     def step(self, action):
@@ -89,6 +100,9 @@ class SmartMicrogridEnv(gym.Env):
 
         done = self.time > 100  # Episode ends after 100 time steps
 
+        logger.debug(
+            "Step completed: time=%s, reward=%s, done=%s", self.time, reward, done
+        )
         return self._get_obs(), reward, done, False, {}
 
     def _get_obs(self):
