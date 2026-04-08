@@ -1,6 +1,6 @@
 import numpy as np
 
-def generate_weather(time:float) :
+def generate_wether(time:float) :
     """"
     Generate synthetic weather data based on time of day.
     The temperature follows a sinusoidal pattern with added noise, while cloud cover 

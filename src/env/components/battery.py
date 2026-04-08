@@ -13,7 +13,7 @@ class Battery:
         - max_charge (kW): The maximum charging power the battery can handle.
         - max_discharge (kW): The maximum discharging power the battery can handle.
     """
-    def __init__(self, capacity: float = 100.0, soc: float = 0.5, efficiency: float = 0.95, max_charge: float = 20.0, max_discharge: float = 20.0):
+    def __init__(self, capacity: float, soc: float, efficiency: float, max_charge: float, max_discharge: float):
         self.capacity = capacity
         self.soc = soc
         self.efficiency = efficiency
