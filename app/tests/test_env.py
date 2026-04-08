@@ -1,62 +1,42 @@
-import os
-import sys
-
+import numpy as np
+import pytest
 
 from app.src.env.smart_microgrid_env import SmartMicrogridEnv
-import numpy as np
 
 
-def run_episode(env, steps=50):
-    obs, _ = env.reset()
-
-    total_reward = 0
-
-    print("\n===== START EPISODE =====\n")
-
-    for t in range(steps):
-        # Sample random action (baseline behavior)
-        action = env.action_space.sample()
-
-        obs, reward, done, _, info = env.step(action)
-
-        # Extract internal useful values from observation
-        time = obs[0]
-        soc = obs[1]
-
-        # Log interpretation
-        print(f"Step {t}")
-        print(f"Time: {time}")
-        print(f"Battery SOC: {soc:.3f}")
-        print(f"Reward: {reward:.3f}")
-
-        # Track metrics
-        total_reward += reward
-
-        # Heuristic interpretation of reward
-        if reward < -50:
-            print("Warning: High penalty (possible energy deficit or high cost)")
-
-        if soc < 0.2:
-            print("Warning: Battery critically low")
-
-        if soc > 0.8:
-            print("Battery almost full")
-
-        print("-" * 40)
-
-        if done:
-            break
-
-    print("\n===== EPISODE SUMMARY =====")
-    print(f"Total Reward: {total_reward:.3f}")
-    print(f"Average Reward: {total_reward / (t + 1):.3f}")
-    print(f"Steps executed: {t + 1}")
-
-
-if __name__ == "__main__":
+def test_reset_returns_valid_observation_and_info():
     env = SmartMicrogridEnv()
 
-    # Run multiple episodes to observe variability
-    for episode in range(3):
-        print(f"\n\n######## EPISODE {episode} ########")
-        run_episode(env, steps=50)
+    obs, info = env.reset()
+
+    assert obs.shape == (7,)
+    assert obs.dtype == np.float32
+    assert obs[0] == pytest.approx(0.0)
+    assert isinstance(info, dict)
+
+
+def test_step_returns_expected_gymnasium_signature():
+    env = SmartMicrogridEnv()
+    env.reset()
+
+    action = np.array([0.0, 1.0, 1.0], dtype=np.float32)
+    obs, reward, done, truncated, info = env.step(action)
+
+    assert obs.shape == (7,)
+    assert obs[0] == pytest.approx(1.0)
+    assert isinstance(reward, float | np.floating)
+    assert isinstance(done, bool)
+    assert truncated is False
+    assert isinstance(info, dict)
+
+
+def test_episode_ends_after_more_than_100_steps():
+    env = SmartMicrogridEnv()
+    env.reset()
+
+    action = np.zeros(3, dtype=np.float32)
+    done = False
+    for _ in range(101):
+        _, _, done, _, _ = env.step(action)
+
+    assert done is True
