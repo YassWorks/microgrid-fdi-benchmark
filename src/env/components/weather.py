@@ -1,12 +1,13 @@
 import numpy as np
 
-def generate_weather(time:float) :
-    """"
+
+def generate_weather(time: float):
+    """
     Generate synthetic weather data based on time of day.
-    The temperature follows a sinusoidal pattern with added noise, while cloud cover 
+    The temperature follows a sinusoidal pattern with added noise, while cloud cover
     and wind speed are generated using random distributions to simulate variability.
 
-    Returns : 
+    Returns :
         - temperature (°C): A value that fluctuates between 10 and 30 degrees, peaking around midday.
         - cloud_cover (0-1): A value representing cloud cover, where 0 is clear and 1 is fully cloudy.
         - wind_speed (m/s): A value representing wind speed, with a maximum of 20 m/s.

@@ -10,15 +10,17 @@ from src.env.components.pricing import generate_price
 from src.env.components.weather import generate_weather
 from src.utils.noise import add_noise
 
+
 class SmartMicrogridEnv(gym.Env):
-    def __init__(self, 
-                 battery: Battery = Battery(), 
-                 time: float = 0, 
-                 solar_capacity: float = 100.0, 
-                 wind_capacity: float = 50.0, 
-                 chp_capacity: float = 30.0, 
-                 grid_limit: float = 50.0
-            ):
+    def __init__(
+        self,
+        battery: Battery = Battery(),
+        time: float = 0,
+        solar_capacity: float = 100.0,
+        wind_capacity: float = 50.0,
+        chp_capacity: float = 30.0,
+        grid_limit: float = 50.0,
+    ):
         super().__init__()
         self.time = time
         self.battery = battery
@@ -32,14 +34,15 @@ class SmartMicrogridEnv(gym.Env):
         # action_grid: 0 (no import), 1 (import from grid) : How much to import from the grid, up to grid_limit
         # action_chp: 0 (off), 1 (on) : CHP production level is fixed when on
         self.action_space = spaces.Box(
-            low=np.array([-1, 0, 0]),
-            high=np.array([1, 1, 1]),
-            dtype=np.float32
+            low=np.array([-1, 0, 0]), high=np.array([1, 1, 1]), dtype=np.float32
         )
         # Observation space: [time, battery_soc, solar_production, wind_production, chp_capacity, grid_limit, demand=1]
         # For simplicity, we assume demand is constant at 1 unit
         # time: 0 to 24 hours, battery_soc: 0 to 100%, solar/wind production: 0 to their respective capacities, chp_capacity: 0 or max, grid_limit: 0 to max
-        self.observation_space = spaces.Box(low=0, high=100, shape=(7,), dtype=np.float32)
+        self.observation_space = spaces.Box(
+            low=0, high=100, shape=(7,), dtype=np.float32
+        )
+
     def reset(self, seed=None, options=None, reset_battery: Battery = Battery()):
         # Reset the environment to an initial state
         self.time = 0
@@ -51,7 +54,7 @@ class SmartMicrogridEnv(gym.Env):
 
         # update time
         self.time += 1
-        
+
         # generate weather and load
         temp, cloud, wind_speed = generate_weather(self.time)
         load = generate_load(self.time)
@@ -59,7 +62,7 @@ class SmartMicrogridEnv(gym.Env):
         # calculate production (solar, wind)
         solar = solar_production(self.time, cloud, self.solar_capacity)
         wind = wind_production(wind_speed, self.wind_capacity)
-        
+
         # Generate price at time=self.time
         price = generate_price(self.time)
 
@@ -77,21 +80,23 @@ class SmartMicrogridEnv(gym.Env):
         cost = grid * price
 
         reward = -cost  # Negative cost as reward
-        if deficit > 0 :
+        if deficit > 0:
             reward -= deficit * 10  # Penalty for unmet demand
-        
-        done = self.time > 100 # Episode ends after 100 time steps
+
+        done = self.time > 100  # Episode ends after 100 time steps
 
         return self._get_obs(), reward, done, False, {}
-        
+
     def _get_obs(self):
-        return np.array([
-            self.time,
-            self.battery.soc,
-            self.solar_capacity,
-            self.wind_capacity,
-            self.chp_capacity,
-            self.grid_limit,
-            1  # Assuming constant demand for simplicity
-        ], dtype=np.float32)
-        
+        return np.array(
+            [
+                self.time,
+                self.battery.soc,
+                self.solar_capacity,
+                self.wind_capacity,
+                self.chp_capacity,
+                self.grid_limit,
+                1,  # Assuming constant demand for simplicity
+            ],
+            dtype=np.float32,
+        )

@@ -1,5 +1,6 @@
 import os
 import sys
+
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src.env.smart_microgrid_env import SmartMicrogridEnv
@@ -14,7 +15,6 @@ def run_episode(env, steps=50):
     print("\n===== START EPISODE =====\n")
 
     for t in range(steps):
-
         # Sample random action (baseline behavior)
         action = env.action_space.sample()
 
@@ -50,8 +50,8 @@ def run_episode(env, steps=50):
 
     print("\n===== EPISODE SUMMARY =====")
     print(f"Total Reward: {total_reward:.3f}")
-    print(f"Average Reward: {total_reward / (t+1):.3f}")
-    print(f"Steps executed: {t+1}")
+    print(f"Average Reward: {total_reward / (t + 1):.3f}")
+    print(f"Steps executed: {t + 1}")
 
 
 if __name__ == "__main__":

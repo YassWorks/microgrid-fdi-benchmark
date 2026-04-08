@@ -5,3 +5,4 @@ __pycache__/
 *.pyo
 *.pyd
 *.vscode
+.ruff_cache/
