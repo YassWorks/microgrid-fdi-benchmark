@@ -4,6 +4,11 @@
 
 These modules define the "Ground Truth" of the simulation before any adversarial manipulation occurs.
 
+According to research, we are going to follow this Micro grid architecture to simulate ressources in Smart MicroGrids
+
+![Smart MicroGrid Architecture](../assets/chp_microgrids.png)
+
+
 ### 1.1 System Architecture Diagram
 This diagram shows how the modular components interact within the Gymnasium environment.
 
@@ -118,3 +123,9 @@ To run the simulation, ensure you are in the root directory of your project and 
 python test/test_env.py
 ```
 By running 3 episodes, you can observe how different weather seeds (cloud and wind) affect the total reward even when actions are random.
+
+
+# Ressources :
+
+[CHP's Role in a Smart MicroGrid](hthttps://www.epa.gov/chp/chps-role-providing-reliability-and-resiliency)
+
