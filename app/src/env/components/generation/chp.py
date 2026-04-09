@@ -1,0 +1,15 @@
+from app.src.env.components.generation.base import BaseGenerationComponent
+
+
+class MockCHPProduction(BaseGenerationComponent):
+    def chp_output(action: float, capacity: float) -> float:
+        """
+        CHP : Combined Heat and Power production depends on the control action and the capacity of the CHP unit.
+            Generate synthetic CHP output based on the control action and CHP capacity.
+            The output is directly proportional to the control action, which represents the level of operation of the CHP unit.
+        CHP is controllable thermal generator.
+        """
+        return action * capacity
+
+
+class CHPProduction(BaseGenerationComponent): ...

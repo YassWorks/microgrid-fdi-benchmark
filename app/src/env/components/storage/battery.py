@@ -1,7 +1,8 @@
 import numpy as np
+from app.src.env.components.storage.base import BaseESSComponent
 
 
-class Battery:
+class MockBattery(BaseESSComponent):
     """
     Realistic battery model for energy storage in a microgrid environment.
     The battery has a defined capacity, state of charge (SOC), and efficiency.
@@ -45,3 +46,6 @@ class Battery:
         self.soc = np.clip(self.soc, 0, self.capacity)
 
         return power
+
+
+class Battery(BaseESSComponent): ...

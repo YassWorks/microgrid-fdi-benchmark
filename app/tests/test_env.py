@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from app.src.env.smart_microgrid_env import SmartMicrogridEnv
+from app.src.env.microgrid import SmartMicrogridEnv
 
 
 def test_reset_returns_valid_observation_and_info():
