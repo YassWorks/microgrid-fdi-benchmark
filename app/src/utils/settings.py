@@ -26,7 +26,11 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
 
-    redis_url: str = f"redis://{redis_password}@{redis_host}:{redis_port}/{redis_db}"
+    @property
+    def redis_url(self) -> str:
+        if self.redis_password:
+            return f"redis://:{self.redis_password}@{self.redis_host}:{self.redis_port}/{self.redis_db}"
+        return f"redis://{self.redis_host}:{self.redis_port}/{self.redis_db}"
 
 
 @lru_cache
