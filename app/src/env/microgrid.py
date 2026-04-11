@@ -49,6 +49,7 @@ class SmartMicrogridEnv(gym.Env):
         wind_capacity: float = 50.0,
         chp_capacity: float = 30.0,
         grid_limit: float = 50.0,
+        # balance: float = 1000 # (in $)
     ):
         super().__init__()
         self.time = time

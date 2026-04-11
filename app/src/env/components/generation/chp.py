@@ -11,10 +11,10 @@ class MockCHPProduction(BaseGenerationComponent):
             Generate synthetic CHP output based on the control action and CHP capacity.
             The output is directly proportional to the control action, which represents the level of operation of the CHP unit.
         CHP is controllable thermal generator.
-        
+
         Returns: Power output in KW
         """
-        return action * capacity_kw
+        return action * capacity_kw if self.on else 0.0
 
 
 class CHPProduction(BaseGenerationComponent):
