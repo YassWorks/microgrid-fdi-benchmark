@@ -6,13 +6,22 @@ class MockFlexibleLoadComponent(BaseLoadComponent):
     def __init__(self):
         super().__init__(is_critical=False)
 
-    def generate_load(self, time: float) -> float:
+    def load_consume(self, time: float) -> float:
         """
-        Generate synthetic load data based on time of day.
-        The load follows a pattern with peaks in the morning and evening, simulating typical residential energy consumption.
-        The load is influenced by a base level (=20).
+        Generate synthetic flexible load data based on time of day.
+        Simulates shiftable loads like HVAC or EV charging that peak in the afternoon.
+
+        Returns: Power demand in kW
         """
-        ...
+        base_kw = 10.0
+
+        afternoon_peak_kw = 15.0 * np.exp(
+            -((time - 14) ** 2) / 8
+        )  # afternoon peak around 2 PM
+        
+        noise_kw = np.random.normal(0, 1.5)
+
+        return max(2.0, base_kw + afternoon_peak_kw + noise_kw)
 
 
 class FlexibleLoadComponent(BaseLoadComponent):

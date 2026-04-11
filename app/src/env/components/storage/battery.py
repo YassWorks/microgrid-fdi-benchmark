@@ -7,45 +7,62 @@ class MockBattery(BaseESSComponent):
     Realistic battery model for energy storage in a microgrid environment.
     The battery has a defined capacity, state of charge (SOC), and efficiency.
     The SOC is updated based on charging and discharging actions, with efficiency losses accounted for.
+
     Attributes:
-        - capacity (kWh): The maximum energy the battery can store.
-        - soc (kWh): The current state of charge of the battery.
-        - efficiency (0-1): The round-trip efficiency of the battery, representing energy losses during charging and discharging.
-        - max_charge (kW): The maximum charging power the battery can handle.
-        - max_discharge (kW): The maximum discharging power the battery can handle.
+        - capacity_kwh (kWh): The maximum energy the battery can store.
+        - soc (0-1): The current state of charge of the battery as a percentage (0.0 to 1.0).
+        - efficiency (0-1): The round-trip efficiency of the battery.
+        - max_charge_kw (kW): The maximum charging power the battery can handle.
+        - max_discharge_kw (kW): The maximum discharging power the battery can handle.
     """
 
     def __init__(
         self,
-        capacity: float = 100.0,
+        capacity_kwh: float = 100.0,
         soc: float = 0.5,
         efficiency: float = 0.95,
-        max_charge: float = 20.0,
-        max_discharge: float = 20.0,
+        max_charge_kw: float = 20.0,
+        max_discharge_kw: float = 20.0,
     ):
-        self.capacity = capacity
+        self.capacity_kwh = capacity_kwh
         self.soc = soc
         self.efficiency = efficiency
-        self.max_charge = max_charge
-        self.max_discharge = max_discharge
+        self.max_charge_kw = max_charge_kw
+        self.max_discharge_kw = max_discharge_kw
 
-    def step(self, action: float):
+    def step(self, action: float, dt_hours: float) -> float:
         """
         action ∈ [-1,1]
-        if action positive, it represents charging the battery, while a negative action represents discharging.
+        Positive action represents charging the battery (+kW),
+        Negative action represents discharging the battery (-kW).
+
+        Returns actual power exchanged in kW.
         """
-        if action > 0:
-            power = action * self.max_discharge
-            energy = power / self.efficiency
-            self.soc -= energy / self.capacity
-        else:
-            power = action * self.max_charge
-            energy = power * self.efficiency
-            self.soc -= energy / self.capacity
+        action = np.clip(action, -1.0, 1.0)
 
-        self.soc = np.clip(self.soc, 0, self.capacity)
+        power_kw = action
 
-        return power
+        if action >= 0:  # charging
+            self.battery_store(dt_hours)
+            power_kw *= self.max_charge_kw
+
+        else:  # discharging
+            self.battery_release(dt_hours)
+            power_kw *= self.max_discharge_kw
+
+        self.soc = np.clip(self.soc, 0.0, 1.0)
+        
+        return power_kw
+
+    def battery_store(self, dt_hours: float):
+        """Charge the battery, accounting for efficiency losses."""
+        energy_in_kwh = self.max_charge_kw * dt_hours * self.efficiency
+        self.soc += energy_in_kwh / self.capacity_kwh
+
+    def battery_release(self, dt_hours: float):
+        """Discharge the battery, accounting for efficiency losses."""
+        energy_out_kwh = (self.max_discharge_kw * dt_hours) / self.efficiency
+        self.soc += energy_out_kwh / self.capacity_kwh
 
 
 class Battery(BaseESSComponent):

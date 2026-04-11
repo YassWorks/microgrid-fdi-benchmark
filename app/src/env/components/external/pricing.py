@@ -11,6 +11,8 @@ class MockPriceData(BaseExternalDataComponent):
         Generate synthetic electricity price data based on time of day.
         The price follows a pattern with higher prices during peak hours (evening) and lower prices during off-peak hours (night and early morning).
         The price is influenced by a base level (=0.2) and a multiplier during peak hours (=1.5).
+        
+        In $/kWh.
         """
         peak = time in range(18, 23)
         base_price = 0.2
@@ -19,7 +21,7 @@ class MockPriceData(BaseExternalDataComponent):
             base_price *= peak_multiplier
 
         price = base_price + np.random.normal(0, 0.05)
-        return max(0.1, price)
+        return max(0.1, price)  # In $/kWh
 
 
 class PriceData(BaseExternalDataComponent):

@@ -6,14 +6,16 @@ class MockSolarProduction(BaseGenerationComponent):
     def __init__(self):
         super().__init__()
 
-    def solar_production(time: float, cloud: float, capacity: float) -> float:
+    def solar_generate(self, time: float, cloud: float, capacity_kw: float) -> float:
         """
         Solar production depends on the time of day, cloud cover, and the capacity of the solar panels.
         Generate synthetic solar production data based on time of day, cloud cover, and solar panel capacity.
         The solar production follows a sinusoidal pattern peaking around midday, with cloud cover reducing the production.
+
+        Returns: Power output in KW
         """
         daylight = max(0, np.sin((time - 6) / 12 * np.pi))
-        return capacity * daylight * (1 - cloud)
+        return capacity_kw * daylight * (1 - cloud)
 
 
 class SolarProduction(BaseGenerationComponent):
