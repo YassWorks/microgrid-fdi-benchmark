@@ -4,7 +4,7 @@ from app.src.env.components.base import BaseComponent
 class BaseGenerationComponent(BaseComponent):
     def __init__(self):
         super().__init__()
-        on: bool = True
+        self.on: bool = True
 
     def toggle(self):
         self.on = not self.on

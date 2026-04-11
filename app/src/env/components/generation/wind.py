@@ -14,7 +14,7 @@ class MockWindProduction(BaseGenerationComponent):
 
         Returns: Power output in kW
         """
-        return capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1) if self.on else 0.0
+        return (capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)) if self.on else 0.0
 
 
 class WindProduction(BaseGenerationComponent):

@@ -1,42 +1,46 @@
 import numpy as np
 import pytest
 
-from app.src.env.microgrid import SmartMicrogridEnv
+from app.src.env.microgrid import MicrogridEnv
 
 
-def test_reset_returns_valid_observation_and_info():
-    env = SmartMicrogridEnv()
+def test_reset_returns_observation_matching_space():
+    env = MicrogridEnv()
 
     obs, info = env.reset()
 
-    assert obs.shape == (7,)
+    assert obs.shape == env.observation_space.shape
     assert obs.dtype == np.float32
+    assert env.observation_space.contains(obs)
     assert obs[0] == pytest.approx(0.0)
     assert isinstance(info, dict)
 
 
 def test_step_returns_expected_gymnasium_signature():
-    env = SmartMicrogridEnv()
+    env = MicrogridEnv()
     env.reset()
 
-    action = np.array([0.0, 1.0, 1.0], dtype=np.float32)
+    action = np.zeros(4, dtype=np.float32)
     obs, reward, done, truncated, info = env.step(action)
 
-    assert obs.shape == (7,)
+    assert obs.shape == env.observation_space.shape
+    assert env.observation_space.contains(obs)
     assert obs[0] == pytest.approx(1.0)
     assert isinstance(reward, float | np.floating)
     assert isinstance(done, bool)
     assert truncated is False
     assert isinstance(info, dict)
+    assert info["used_sampled_action"] is True
+    assert np.asarray(info["sampled_action"]).shape == env.action_space.shape
 
 
-def test_episode_ends_after_more_than_100_steps():
-    env = SmartMicrogridEnv()
+def test_episode_ends_after_horizon():
+    env = MicrogridEnv(episode_horizon=5)
     env.reset()
 
-    action = np.zeros(3, dtype=np.float32)
+    action = np.zeros(4, dtype=np.float32)
     done = False
-    for _ in range(101):
+    for _ in range(5):
         _, _, done, _, _ = env.step(action)
 
     assert done is True

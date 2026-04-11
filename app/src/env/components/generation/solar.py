@@ -15,7 +15,7 @@ class MockSolarProduction(BaseGenerationComponent):
         Returns: Power output in kW
         """
         daylight = max(0, np.sin((time - 6) / 12 * np.pi))
-        return capacity_kw * daylight * (1 - cloud) if self.on else 0.0
+        return (capacity_kw * daylight * (1 - cloud)) if self.on else 0.0
 
 
 class SolarProduction(BaseGenerationComponent):

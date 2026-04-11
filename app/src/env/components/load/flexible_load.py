@@ -18,7 +18,7 @@ class MockFlexibleLoadComponent(BaseLoadComponent):
         afternoon_peak_kw = 15.0 * np.exp(
             -((time - 14) ** 2) / 8
         )  # afternoon peak around 2 PM
-        
+
         noise_kw = np.random.normal(0, 1.5)
 
         return max(2.0, base_kw + afternoon_peak_kw + noise_kw)

@@ -14,7 +14,7 @@ class MockCHPProduction(BaseGenerationComponent):
 
         Returns: Power output in kW
         """
-        return action * capacity_kw if self.on else 0.0
+        return (action * capacity_kw) if self.on else 0.0
 
 
 class CHPProduction(BaseGenerationComponent):
