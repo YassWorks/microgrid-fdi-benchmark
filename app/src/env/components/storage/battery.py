@@ -48,4 +48,6 @@ class MockBattery(BaseESSComponent):
         return power
 
 
-class Battery(BaseESSComponent): ...
+class Battery(BaseESSComponent):
+    def __init__(self):
+        super().__init__()

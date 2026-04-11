@@ -1,1 +1,3 @@
-class BaseComponent: ...
+class BaseComponent:
+    def __init__(self):
+        return

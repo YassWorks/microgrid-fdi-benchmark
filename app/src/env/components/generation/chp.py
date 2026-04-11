@@ -2,6 +2,9 @@ from app.src.env.components.generation.base import BaseGenerationComponent
 
 
 class MockCHPProduction(BaseGenerationComponent):
+    def __init__(self):
+        super().__init__()
+
     def chp_output(action: float, capacity: float) -> float:
         """
         CHP : Combined Heat and Power production depends on the control action and the capacity of the CHP unit.
@@ -12,4 +15,6 @@ class MockCHPProduction(BaseGenerationComponent):
         return action * capacity
 
 
-class CHPProduction(BaseGenerationComponent): ...
+class CHPProduction(BaseGenerationComponent):
+    def __init__(self):
+        super().__init__()

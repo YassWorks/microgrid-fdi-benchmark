@@ -3,6 +3,9 @@ from app.src.env.components.generation.base import BaseGenerationComponent
 
 
 class MockSolarProduction(BaseGenerationComponent):
+    def __init__(self):
+        super().__init__()
+
     def solar_production(time: float, cloud: float, capacity: float) -> float:
         """
         Solar production depends on the time of day, cloud cover, and the capacity of the solar panels.
@@ -13,4 +16,6 @@ class MockSolarProduction(BaseGenerationComponent):
         return capacity * daylight * (1 - cloud)
 
 
-class SolarProduction(BaseGenerationComponent): ...
+class SolarProduction(BaseGenerationComponent):
+    def __init__(self):
+        super().__init__()

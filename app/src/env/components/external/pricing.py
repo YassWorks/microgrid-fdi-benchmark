@@ -3,6 +3,9 @@ from app.src.env.components.external.base import BaseExternalDataComponent
 
 
 class MockPriceData(BaseExternalDataComponent):
+    def __init__(self):
+        super().__init__()
+
     def generate_price(self, time: float) -> float:
         """
         Generate synthetic electricity price data based on time of day.
@@ -19,4 +22,6 @@ class MockPriceData(BaseExternalDataComponent):
         return max(0.1, price)
 
 
-class PriceData(BaseExternalDataComponent): ...
+class PriceData(BaseExternalDataComponent):
+    def __init__(self):
+        super().__init__()

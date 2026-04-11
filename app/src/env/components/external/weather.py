@@ -3,6 +3,9 @@ from app.src.env.components.external.base import BaseExternalDataComponent
 
 
 class MockWeatherData(BaseExternalDataComponent):
+    def __init__(self):
+        super().__init__()
+
     def generate_weather(self, time: float):
         """
         Generate synthetic weather data based on time of day.
@@ -20,4 +23,6 @@ class MockWeatherData(BaseExternalDataComponent):
         return temperature, cloud, wind
 
 
-class WeatherData(BaseExternalDataComponent): ...
+class WeatherData(BaseExternalDataComponent):
+    def __init__(self):
+        super().__init__()
