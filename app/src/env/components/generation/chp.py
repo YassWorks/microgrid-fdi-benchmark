@@ -12,7 +12,7 @@ class MockCHPProduction(BaseGenerationComponent):
             The output is directly proportional to the control action, which represents the level of operation of the CHP unit.
         CHP is controllable thermal generator.
 
-        Returns: Power output in KW
+        Returns: Power output in kW
         """
         return action * capacity_kw if self.on else 0.0
 

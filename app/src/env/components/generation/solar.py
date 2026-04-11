@@ -12,7 +12,7 @@ class MockSolarProduction(BaseGenerationComponent):
         Generate synthetic solar production data based on time of day, cloud cover, and solar panel capacity.
         The solar production follows a sinusoidal pattern peaking around midday, with cloud cover reducing the production.
 
-        Returns: Power output in KW
+        Returns: Power output in kW
         """
         daylight = max(0, np.sin((time - 6) / 12 * np.pi))
         return capacity_kw * daylight * (1 - cloud) if self.on else 0.0

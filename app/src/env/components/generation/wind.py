@@ -12,7 +12,7 @@ class MockWindProduction(BaseGenerationComponent):
         Generate synthetic wind production data based on wind speed and turbine capacity.
         The wind production follows a cubic relationship with wind speed, with a cut-off at high speeds to simulate turbine limits.
 
-        Returns: Power output in KW
+        Returns: Power output in kW
         """
         return capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1) if self.on else 0.0
 
