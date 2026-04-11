@@ -1,20 +1,8 @@
-import numpy as np
 from app.src.env.components.storage.base import BaseESSComponent
 
 
-class MockBattery(BaseESSComponent):
-    """
-    Realistic battery model for energy storage in a microgrid environment.
-    The battery has a defined capacity, state of charge (SOC), and efficiency.
-    The SOC is updated based on charging and discharging actions, with efficiency losses accounted for.
-
-    Attributes:
-        - capacity_kwh (kWh): The maximum energy the battery can store.
-        - soc (0-1): The current state of charge of the battery as a percentage (0.0 to 1.0).
-        - efficiency (0-1): The round-trip efficiency of the battery.
-        - max_charge_kw (kW): The maximum charging power the battery can handle.
-        - max_discharge_kw (kW): The maximum discharging power the battery can handle.
-    """
+class Battery(BaseESSComponent):
+    """Battery model with explicit charge/discharge commands in kW."""
 
     def __init__(
         self,
@@ -24,47 +12,62 @@ class MockBattery(BaseESSComponent):
         max_charge_kw: float = 20.0,
         max_discharge_kw: float = 20.0,
     ):
-        self.capacity_kwh = capacity_kwh
-        self.soc = soc
-        self.efficiency = efficiency
-        self.max_charge_kw = max_charge_kw
-        self.max_discharge_kw = max_discharge_kw
+        super().__init__(
+            capacity_kwh=capacity_kwh,
+            soc=soc,
+            efficiency=efficiency,
+            max_charge_kw=max_charge_kw,
+            max_discharge_kw=max_discharge_kw,
+        )
 
-    def step(self, action: float, dt_hours: float) -> float:
+    def charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
         """
-        action ∈ [-1,1]
-        Positive action represents charging the battery (+kW),
-        Negative action represents discharging the battery (-kW).
-
-        Returns actual power exchanged in kW.
+        Try to charge the battery and return the actual accepted charge power in kW.
         """
-        action = np.clip(action, -1.0, 1.0)
+        self._validate_timestep(dt_hours)
 
-        power_kw = action
+        requested_kw = self._clamp_positive(requested_kw, self.max_charge_kw)
+        if requested_kw == 0:
+            return 0.0
 
-        if action >= 0:  # charging
-            self.battery_store(dt_hours)
-            power_kw *= self.max_charge_kw
+        available_room_kwh = (1.0 - self.soc) * self.capacity_kwh
+        if available_room_kwh <= 0:
+            return 0.0
 
-        else:  # discharging
-            self.battery_release(dt_hours)
-            power_kw *= self.max_discharge_kw
+        requested_input_kwh = requested_kw * dt_hours
+        requested_stored_kwh = requested_input_kwh * self.efficiency
+        actual_stored_kwh = min(requested_stored_kwh, available_room_kwh)
+        actual_input_kwh = actual_stored_kwh / self.efficiency
 
-        self.soc = np.clip(self.soc, 0.0, 1.0)
-        
-        return power_kw
+        self.soc += actual_stored_kwh / self.capacity_kwh
+        self._clamp_soc()
 
-    def battery_store(self, dt_hours: float):
-        """Charge the battery, accounting for efficiency losses."""
-        energy_in_kwh = self.max_charge_kw * dt_hours * self.efficiency
-        self.soc += energy_in_kwh / self.capacity_kwh
+        return actual_input_kwh / dt_hours
 
-    def battery_release(self, dt_hours: float):
-        """Discharge the battery, accounting for efficiency losses."""
-        energy_out_kwh = (self.max_discharge_kw * dt_hours) / self.efficiency
-        self.soc += energy_out_kwh / self.capacity_kwh
+    def discharge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
+        """
+        Try to discharge the battery and return the actual delivered power in kW.
+        """
+        self._validate_timestep(dt_hours)
+
+        requested_kw = self._clamp_positive(requested_kw, self.max_discharge_kw)
+        if requested_kw == 0:
+            return 0.0
+
+        available_internal_kwh = self.soc * self.capacity_kwh
+        if available_internal_kwh <= 0:
+            return 0.0
+
+        available_output_kwh = available_internal_kwh * self.efficiency
+        requested_output_kwh = requested_kw * dt_hours
+        actual_output_kwh = min(requested_output_kwh, available_output_kwh)
+        actual_internal_kwh = actual_output_kwh / self.efficiency
+
+        self.soc -= actual_internal_kwh / self.capacity_kwh
+        self._clamp_soc()
+
+        return actual_output_kwh / dt_hours
 
 
-class Battery(BaseESSComponent):
-    def __init__(self):
-        super().__init__()
+class MockBattery(Battery):
+    pass
