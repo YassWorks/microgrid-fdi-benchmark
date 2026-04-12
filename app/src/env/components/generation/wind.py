@@ -1,12 +1,17 @@
 import numpy as np
-from app.src.env.components.generation.base import BaseGenerationComponent
+from app.src.env.components.generation.base import BaseWindGenerationComponent
 
 
-class MockWindProduction(BaseGenerationComponent):
+class MockWindProduction(BaseWindGenerationComponent):
     def __init__(self):
         super().__init__()
 
-    def wind_generate(self, wind_speed: float, capacity_kw: float) -> float:
+    def wind_generate(
+        self,
+        wind_speed: float,
+        capacity_kw: float,
+        rng: np.random.Generator,
+    ) -> float:
         """
         Wind production depends on the wind speed and the capacity of the wind turbines.
         Generate synthetic wind production data based on wind speed and turbine capacity.
@@ -14,9 +19,10 @@ class MockWindProduction(BaseGenerationComponent):
 
         Returns: Power output in kW
         """
+        _ = rng
         return (capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)) if self.on else 0.0
 
 
-class WindProduction(BaseGenerationComponent):
+class WindProduction(BaseWindGenerationComponent):
     def __init__(self):
         super().__init__()

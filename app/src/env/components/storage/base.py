@@ -1,9 +1,9 @@
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 
 from app.src.env.components.base import BaseComponent
 
 
-class BaseESSComponent(BaseComponent):
+class BaseESSComponent(BaseComponent, ABC):
     def __init__(
         self,
         capacity_kwh: float = 100.0,
@@ -33,11 +33,11 @@ class BaseESSComponent(BaseComponent):
 
     @abstractmethod
     def charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        pass
+        raise NotImplementedError
 
     @abstractmethod
     def discharge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        pass
+        raise NotImplementedError
 
     @property
     def soc_kwh(self) -> float:

@@ -1,7 +1,7 @@
 import numpy as np
 
 
-def add_noise(value: float, std: float = 0.05):
+def add_noise(value: float, rng: np.random.Generator, std: float = 0.05) -> float:
     """
     Adds Gaussian noise to simulate sensor uncertainty.
 
@@ -9,5 +9,5 @@ def add_noise(value: float, std: float = 0.05):
     - value: real measurement
     - std: relative noise level
     """
-    noise = np.random.normal(0, std * max(abs(value), 1))
-    return max(0, value + noise)  # ensure non-negative values
+    noise = rng.normal(0, std * max(abs(value), 1))
+    return max(0.0, value + noise)  # ensure non-negative values
