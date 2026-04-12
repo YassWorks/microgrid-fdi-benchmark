@@ -2,6 +2,12 @@ import numpy as np
 import pytest
 
 from app.src.env.microgrid import MicrogridEnv
+from gymnasium.utils.env_checker import check_env
+
+
+def test_check_env():
+    env = MicrogridEnv()
+    check_env(env, skip_render_check=True)
 
 
 def test_reset_returns_observation_matching_space():

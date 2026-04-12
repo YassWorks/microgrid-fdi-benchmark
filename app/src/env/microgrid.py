@@ -3,10 +3,17 @@ import numpy as np
 from gymnasium import spaces
 
 from app.src.env.components.ems.base import BaseEMSComponent
-from app.src.env.components.external.base import BaseExternalDataComponent
+from app.src.env.components.external.base import (
+    BasePriceDataComponent,
+    BaseWeatherDataComponent,
+)
 from app.src.env.components.load.base import BaseLoadComponent
 from app.src.env.components.grid.base import BaseMainGridComponent
-from app.src.env.components.generation.base import BaseGenerationComponent
+from app.src.env.components.generation.base import (
+    BaseCHPGenerationComponent,
+    BaseSolarGenerationComponent,
+    BaseWindGenerationComponent,
+)
 from app.src.env.components.storage.base import BaseESSComponent
 
 from app.src.env.components.external.pricing import MockPriceData
@@ -32,11 +39,11 @@ class MicrogridEnv(gym.Env):
         #
         # components
         ems: BaseEMSComponent | None = None,
-        price_data: BaseExternalDataComponent | None = None,
-        weather_data: BaseExternalDataComponent | None = None,
-        chp_producer: BaseGenerationComponent | None = None,
-        solar_producer: BaseGenerationComponent | None = None,
-        wind_producer: BaseGenerationComponent | None = None,
+        price_data: BasePriceDataComponent | None = None,
+        weather_data: BaseWeatherDataComponent | None = None,
+        chp_producer: BaseCHPGenerationComponent | None = None,
+        solar_producer: BaseSolarGenerationComponent | None = None,
+        wind_producer: BaseWindGenerationComponent | None = None,
         grid: BaseMainGridComponent | None = None,
         battery: BaseESSComponent | None = None,
         load: BaseLoadComponent | None = None,
@@ -73,9 +80,12 @@ class MicrogridEnv(gym.Env):
         self.chp_producer = chp_producer or MockCHPProduction()
         self.solar_producer = solar_producer or MockSolarProduction()
         self.wind_producer = wind_producer or MockWindProduction()
-        self.grid = grid or MockStateGrid()  # <--------------- currently unused, but can be integrated for more complex grid behavior
+        self.grid = (
+            grid or MockStateGrid()
+        )  # <--------------- currently unused, but can be integrated for more complex grid behavior
         self.battery = battery or MockBattery()
         self.critical_load = load or MockCriticalLoadComponent()
+        self._initial_battery_soc = float(self.battery.soc)
 
         self.solar_capacity_kw = float(solar_capacity_kw)
         self.wind_capacity_kw = float(wind_capacity_kw)
@@ -83,22 +93,14 @@ class MicrogridEnv(gym.Env):
         self.grid_limit_kw = float(grid_limit_kw)
 
         # ==============================================================
-        # Action vector (kW):
+        # Action vector (normalized control in [0, 1]):
         #   [0] battery_charge_request,  [1] battery_discharge_request,
         #   [2] grid_import_request,     [3] chp_dispatch_request.
         # ==============================================================
 
         self.action_space = spaces.Box(
-            low=np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32),
-            high=np.array(
-                [
-                    self.battery.max_charge_kw,
-                    self.battery.max_discharge_kw,
-                    self.grid_limit_kw,
-                    self.chp_capacity_kw,
-                ],
-                dtype=np.float32,
-            ),
+            low=np.zeros(4, dtype=np.float32),
+            high=np.ones(4, dtype=np.float32),
             dtype=np.float32,
         )
 
@@ -212,17 +214,27 @@ class MicrogridEnv(gym.Env):
         self.time = 0
         if reset_battery is not None:
             self.battery = reset_battery
+            self._initial_battery_soc = float(self.battery.soc)
+        else:
+            self.battery.soc = self._initial_battery_soc
 
-        temperature, cloud, wind_speed = self.weather_data.generate_weather(self.time)
-        load_kw = self.critical_load.load_consume(self.time)
+        temperature, cloud, wind_speed = self.weather_data.generate_weather(
+            self.time, rng=self.np_random
+        )
+        load_kw = self.critical_load.load_consume(self.time, rng=self.np_random)
         solar_kw = self.solar_producer.solar_generate(
-            time=self.time, cloud=cloud, capacity_kw=self.solar_capacity_kw
+            time=self.time,
+            cloud=cloud,
+            capacity_kw=self.solar_capacity_kw,
+            rng=self.np_random,
         )
         wind_kw = self.wind_producer.wind_generate(
-            wind_speed=wind_speed, capacity_kw=self.wind_capacity_kw
+            wind_speed=wind_speed,
+            capacity_kw=self.wind_capacity_kw,
+            rng=self.np_random,
         )
 
-        price = float(self.price_data.generate_price(self.time))
+        price = float(self.price_data.generate_price(self.time, rng=self.np_random))
         balance_kw = compute_balance(solar_kw + wind_kw, load_kw)
 
         obs = self._build_obs(
@@ -249,25 +261,49 @@ class MicrogridEnv(gym.Env):
         # ==============================================================
         # Take action
 
-        sampled_action = np.asarray(self.action_space.sample(), dtype=np.float32)
+        sampled_action = self.np_random.uniform(
+            low=self.action_space.low,
+            high=self.action_space.high,
+        ).astype(np.float32)
+
+        action_scale_kw = np.array(
+            [
+                self.battery.max_charge_kw,
+                self.battery.max_discharge_kw,
+                self.grid_limit_kw,
+                self.chp_capacity_kw,
+            ],
+            dtype=np.float32,
+        )
+        sampled_action_kw = sampled_action * action_scale_kw
 
         charge_request_kw, discharge_request_kw, grid_request_kw, chp_request_kw = (
-            float(x) for x in sampled_action
+            float(x) for x in sampled_action_kw
         )
         # ==============================================================
 
         # ==============================================================
         # Progress environment state
 
-        temperature, cloud, wind_speed = self.weather_data.generate_weather(self.time)
+        temperature, cloud, wind_speed = self.weather_data.generate_weather(
+            self.time, rng=self.np_random
+        )
 
-        load_kw = add_noise(self.critical_load.load_consume(self.time))
+        load_kw = add_noise(
+            self.critical_load.load_consume(self.time, rng=self.np_random),
+            rng=self.np_random,
+        )
 
         solar_kw = self.solar_producer.solar_generate(
-            time=self.time, cloud=cloud, capacity_kw=self.solar_capacity_kw
+            time=self.time,
+            cloud=cloud,
+            capacity_kw=self.solar_capacity_kw,
+            rng=self.np_random,
         )
         wind_kw = self.wind_producer.wind_generate(
-            wind_speed=wind_speed, capacity_kw=self.wind_capacity_kw
+            wind_speed=wind_speed,
+            capacity_kw=self.wind_capacity_kw,
+            rng=self.np_random,
         )
 
         # CHP component expects a normalized control in [0, 1].
@@ -275,6 +311,7 @@ class MicrogridEnv(gym.Env):
         chp_kw = self.chp_producer.chp_generate(
             action=chp_control,
             capacity_kw=self.chp_capacity_kw,
+            rng=self.np_random,
         )
 
         # Battery returns actual feasible power after internal limits/SOC checks.
@@ -290,7 +327,7 @@ class MicrogridEnv(gym.Env):
         demand_kw = load_kw + charge_kw
         pre_grid_balance_kw = compute_balance(generation_kw, demand_kw)
         grid_needed_kw = max(-pre_grid_balance_kw, 0.0)
-        
+
         grid_kw = min(grid_request_kw, self.grid_limit_kw, grid_needed_kw)
         balance_kw = compute_balance(generation_kw + grid_kw, demand_kw)
         # ==============================================================
@@ -299,13 +336,13 @@ class MicrogridEnv(gym.Env):
         # Compute reward
 
         # Simple reward: cheaper and more balanced operation is better.
-        price = float(self.price_data.generate_price(self.time))
+        price = float(self.price_data.generate_price(self.time, rng=self.np_random))
         grid_cost = grid_kw * price * self.dt_hours
-        
+
         imbalance_penalty = abs(balance_kw) * 2.0
-        
+
         battery_usage_penalty = (charge_kw + discharge_kw) * 0.02
-        
+
         reward = -(grid_cost + imbalance_penalty + battery_usage_penalty)
         # ==============================================================
 
@@ -329,6 +366,7 @@ class MicrogridEnv(gym.Env):
         info = {
             "used_sampled_action": True,
             "sampled_action": sampled_action,
+            "sampled_action_kw": sampled_action_kw,
             "input_action": None if action is None else np.asarray(action),
             "charge_kw": charge_kw,
             "discharge_kw": discharge_kw,
