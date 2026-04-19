@@ -38,7 +38,9 @@ class MicrogridSystem:
         flows = []
 
         producers = {k: v["power"] for k, v in results.items() if v.get("power", 0) > 0}
-        consumers = {k: -v["power"] for k, v in results.items() if v.get("power", 0) < 0}
+        consumers = {
+            k: -v["power"] for k, v in results.items() if v.get("power", 0) < 0
+        }
 
         for p in list(producers.keys()):
             for c in list(consumers.keys()):

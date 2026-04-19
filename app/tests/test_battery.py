@@ -12,7 +12,7 @@ def test_charge_clamps_to_power_limit() -> None:
             "efficiency": 0.8,
             "max_charge_kw": 4.0,
             "max_discharge_kw": 4.0,
-        }
+        },
     )
 
     actual_kw = battery.charge(10.0)
@@ -30,7 +30,7 @@ def test_charge_clamps_to_remaining_capacity() -> None:
             "efficiency": 0.8,
             "max_charge_kw": 4.0,
             "max_discharge_kw": 4.0,
-        }
+        },
     )
 
     actual_kw = battery.charge(4.0)
@@ -48,7 +48,7 @@ def test_discharge_clamps_to_available_energy() -> None:
             "efficiency": 0.8,
             "max_charge_kw": 4.0,
             "max_discharge_kw": 4.0,
-        }
+        },
     )
 
     actual_kw = battery.discharge(4.0)
@@ -66,7 +66,7 @@ def test_discharge_clamps_to_power_limit() -> None:
             "efficiency": 0.8,
             "max_charge_kw": 4.0,
             "max_discharge_kw": 4.0,
-        }
+        },
     )
 
     actual_kw = battery.discharge(10.0)
@@ -91,17 +91,17 @@ def test_battery_step_discharge():
             "capacity_kwh": 100.0,
             "init_soc": 0.5,
             "max_discharge_kw": 20.0,
-        }
+        },
     )
-    
+
     ctx = {
         "time": 0,
         "rng": None,
         "action": {"battery_1": 10.0},  # Discharge 10 kW
     }
-    
+
     result = battery.step(ctx)
-    
+
     assert "power" in result
     assert result["power"] > 0  # Discharge is positive power
     assert result["source"] == "battery_1"
@@ -116,17 +116,16 @@ def test_battery_step_charge():
             "capacity_kwh": 100.0,
             "init_soc": 0.5,
             "max_charge_kw": 20.0,
-        }
+        },
     )
-    
+
     ctx = {
         "time": 0,
         "rng": None,
         "action": {"battery_1": -10.0},  # Charge 10 kW
     }
-    
+
     result = battery.step(ctx)
-    
+
     assert "power" in result
     assert result["power"] < 0  # Charge is negative power consumption
-

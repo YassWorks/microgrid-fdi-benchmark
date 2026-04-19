@@ -4,13 +4,14 @@ from app.src.env.components.base import BaseComponent
 
 class BaseESSComponent(BaseComponent, ABC):
     """Base class for energy storage components. Implement step(ctx) for charge/discharge."""
+
     def __init__(
         self,
         name: str,
         config=None,
     ):
         super().__init__(name, type="storage", config=config)
-        
+
         capacity_kwh = self.config.get("capacity_kwh", 100.0)
         soc = self.config.get("init_soc", 0.5)
         efficiency = self.config.get("efficiency", 0.95)
@@ -37,7 +38,7 @@ class BaseESSComponent(BaseComponent, ABC):
     @abstractmethod
     def charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
         raise NotImplementedError
-    
+
     @abstractmethod
     def discharge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
         raise NotImplementedError

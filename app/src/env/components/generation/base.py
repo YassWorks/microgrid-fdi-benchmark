@@ -19,14 +19,17 @@ class BaseGenerationComponent(BaseComponent):
 
 class BaseSolarGenerationComponent(BaseGenerationComponent):
     """Base class for solar generation components. Implement step(ctx) for power output."""
+
     pass
 
 
 class BaseWindGenerationComponent(BaseGenerationComponent):
     """Base class for wind generation components. Implement step(ctx) for power output."""
+
     pass
 
 
 class BaseCHPGenerationComponent(BaseGenerationComponent):
     """Base class for CHP generation components. Implement step(ctx) for power output."""
+
     pass

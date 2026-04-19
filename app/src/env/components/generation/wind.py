@@ -13,7 +13,7 @@ class WindProduction(BaseWindGenerationComponent):
             return {"power": 0.0, "source": self.name, "clean": True}
 
         wind_speed = ctx.get("wind_speed", self.wind_speed)
-        
+
         # Wind production cubic relationship with speed
         power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
 

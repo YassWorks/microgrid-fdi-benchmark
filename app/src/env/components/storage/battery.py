@@ -58,14 +58,14 @@ class Battery(BaseESSComponent):
     def step(self, ctx: dict) -> dict:
         """Injectable step interface for MicrogridSystem."""
         action = ctx.get("action", {}).get(self.name, 0.0)
-        
+
         # Positive action = discharge, negative action = charge
         power = 0.0
         if action > 0:
             power = self.discharge(action)
         elif action < 0:
             power = -self.charge(-action)
-        
+
         return {
             "power": power,
             "source": self.name,

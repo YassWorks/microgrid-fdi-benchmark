@@ -16,7 +16,7 @@ def build_components_and_action(config: dict) -> tuple[dict, dict]:
     for name, spec in config.get("components", {}).items():
         class_path = spec.get("class_path")
         comp_type = spec.get("type")
-        
+
         if not class_path and comp_type:
             class_path = COMPONENT_REGISTRY.get(comp_type)
         if not class_path:

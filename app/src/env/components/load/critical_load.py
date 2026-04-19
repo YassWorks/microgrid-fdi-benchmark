@@ -12,15 +12,15 @@ class CriticalLoadComponent(BaseLoadComponent):
         """Injectable step interface for MicrogridSystem."""
         time = ctx.get("time", 0)
         rng = ctx.get("rng", np.random.default_rng())
-        
+
         # Generate synthetic critical load
         base_kw = 20.0
         evening_peak_kw = 10.0 * np.exp(-((time - 19) ** 2) / 10)
         morning_peak_kw = 5.0 * np.exp(-((time - 8) ** 2) / 10)
         noise_kw = rng.normal(0, 2)
-        
+
         power = -max(5.0, base_kw + evening_peak_kw + morning_peak_kw + noise_kw)
-        
+
         return {
             "power": power,
             "source": self.name,
