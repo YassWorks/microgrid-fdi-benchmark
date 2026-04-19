@@ -1,14 +1,11 @@
-from abc import ABC, abstractmethod
-
-import numpy as np
-
 from app.src.env.components.base import BaseComponent
 
 
-class BaseGenerationComponent(BaseComponent, ABC):
-    def __init__(self):
-        super().__init__()
-        self.on: bool = True
+class BaseGenerationComponent(BaseComponent):
+    def __init__(self, name: str, config=None):
+        super().__init__(name, type="generation", config=config)
+        self.on = True
+        self.capacity_kw = self.config.get("capacity_kw", 0)
 
     def toggle(self):
         self.on = not self.on
@@ -21,34 +18,15 @@ class BaseGenerationComponent(BaseComponent, ABC):
 
 
 class BaseSolarGenerationComponent(BaseGenerationComponent):
-    @abstractmethod
-    def solar_generate(
-        self,
-        time: float,
-        cloud: float,
-        capacity_kw: float,
-        rng: np.random.Generator,
-    ) -> float:
-        raise NotImplementedError
+    """Base class for solar generation components. Implement step(ctx) for power output."""
+    pass
 
 
 class BaseWindGenerationComponent(BaseGenerationComponent):
-    @abstractmethod
-    def wind_generate(
-        self,
-        wind_speed: float,
-        capacity_kw: float,
-        rng: np.random.Generator,
-    ) -> float:
-        raise NotImplementedError
+    """Base class for wind generation components. Implement step(ctx) for power output."""
+    pass
 
 
 class BaseCHPGenerationComponent(BaseGenerationComponent):
-    @abstractmethod
-    def chp_generate(
-        self,
-        action: float,
-        capacity_kw: float,
-        rng: np.random.Generator,
-    ) -> float:
-        raise NotImplementedError
+    """Base class for CHP generation components. Implement step(ctx) for power output."""
+    pass

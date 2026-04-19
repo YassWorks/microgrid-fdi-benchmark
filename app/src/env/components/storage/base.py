@@ -1,18 +1,20 @@
-from abc import ABC, abstractmethod
-
 from app.src.env.components.base import BaseComponent
 
 
-class BaseESSComponent(BaseComponent, ABC):
+class BaseESSComponent(BaseComponent):
+    """Base class for energy storage components. Implement step(ctx) for charge/discharge."""
     def __init__(
         self,
-        capacity_kwh: float = 100.0,
-        soc: float = 0.5,
-        efficiency: float = 0.95,
-        max_charge_kw: float = 20.0,
-        max_discharge_kw: float = 20.0,
+        name: str,
+        config=None,
     ):
-        super().__init__()
+        super().__init__(name, type="storage", config=config)
+        
+        capacity_kwh = self.config.get("capacity_kwh", 100.0)
+        soc = self.config.get("init_soc", 0.5)
+        efficiency = self.config.get("efficiency", 0.95)
+        max_charge_kw = self.config.get("max_charge_kw", 20.0)
+        max_discharge_kw = self.config.get("max_discharge_kw", 20.0)
 
         if capacity_kwh <= 0:
             raise ValueError("capacity_kwh must be > 0")
@@ -31,13 +33,13 @@ class BaseESSComponent(BaseComponent, ABC):
         self.max_charge_kw = float(max_charge_kw)
         self.max_discharge_kw = float(max_discharge_kw)
 
-    @abstractmethod
     def charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        raise NotImplementedError
+        """Charge battery. Override in subclasses if needed."""
+        return 0.0
 
-    @abstractmethod
     def discharge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        raise NotImplementedError
+        """Discharge battery. Override in subclasses if needed."""
+        return 0.0
 
     @property
     def soc_kwh(self) -> float:
