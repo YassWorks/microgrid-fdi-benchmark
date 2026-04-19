@@ -53,8 +53,6 @@ def test_example_usage():
     total_reward = 0
     for step in range(3):
         action = {
-            "solar_1": np.array([0.0], dtype=np.float32),
-            "solar_2": np.array([0.0], dtype=np.float32),
             "battery_1": np.array([0.3], dtype=np.float32),
             "battery_2": np.array([-0.5], dtype=np.float32),
             "chp_1": np.array([0.5], dtype=np.float32),
