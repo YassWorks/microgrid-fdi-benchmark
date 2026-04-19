@@ -17,12 +17,19 @@ def build_components_and_action(config: dict) -> tuple[dict, dict]:
         class_path = spec.get("class_path")
         comp_type = spec.get("type")
 
-        if not class_path and comp_type:
-            class_path = COMPONENT_REGISTRY.get(comp_type)
-        if not class_path:
+        cls = None
+        if class_path:
+            cls = _import_from_path(class_path)
+        elif comp_type:
+            registered = COMPONENT_REGISTRY.get(comp_type)
+            if isinstance(registered, str):
+                cls = _import_from_path(registered)
+            else:
+                cls = registered
+
+        if cls is None:
             raise ValueError(f"Missing class_path/type for component '{name}'")
 
-        cls = _import_from_path(class_path)
         components[name] = cls(name, spec.get("config", {}))
 
         if spec.get("controllable"):
