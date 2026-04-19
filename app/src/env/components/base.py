@@ -5,10 +5,8 @@ class BaseComponent:
         self.config = config or {}
 
     def reset(self, ctx: dict):
-        pass
+        # stateless components can use the default lifecycle reset.
+        return None
 
     def step(self, ctx: dict) -> dict:
         raise NotImplementedError
-
-    def get_state(self) -> dict:
-        return {}

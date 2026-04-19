@@ -1,18 +1,12 @@
 import importlib
-import json
-from pathlib import Path
 import numpy as np
 from app.src.config.component_registery import COMPONENT_REGISTRY
+
 
 def _import_from_path(class_path: str):
     module_path, class_name = class_path.rsplit(".", 1)
     module = importlib.import_module(module_path)
     return getattr(module, class_name)
-
-
-def load_config(path: Path) -> dict:
-    with path.open("r", encoding="utf-8") as handle:
-        return json.load(handle)
 
 
 def build_components_and_action(config: dict) -> tuple[dict, dict]:
@@ -22,6 +16,7 @@ def build_components_and_action(config: dict) -> tuple[dict, dict]:
     for name, spec in config.get("components", {}).items():
         class_path = spec.get("class_path")
         comp_type = spec.get("type")
+        
         if not class_path and comp_type:
             class_path = COMPONENT_REGISTRY.get(comp_type)
         if not class_path:

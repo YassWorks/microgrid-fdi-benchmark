@@ -3,6 +3,7 @@ import numpy as np
 from gymnasium import spaces
 from app.src.env.composite.microgrid_system import MicrogridSystem
 
+
 class MicrogridEnv(gym.Env):
     def __init__(self, system: MicrogridSystem, episode_horizon=100):
         super().__init__()
@@ -11,16 +12,22 @@ class MicrogridEnv(gym.Env):
         self.episode_horizon = episode_horizon
         self.time = 0
 
-        self.action_space = spaces.Dict({
-            name: spaces.Box(-1, 1, shape=(1,), dtype=np.float32)
-            for name in system.components.keys()
-        })
+        self.np_random = np.random.default_rng()
 
-        self.observation_space = spaces.Dict({
-            "balance": spaces.Box(-1e4, 1e4, shape=(1,), dtype=np.float32),
-            "total_generation": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
-            "total_load": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
-        })
+        self.action_space = spaces.Dict(
+            {
+                name: spaces.Box(-1, 1, shape=(1,), dtype=np.float32)
+                for name in system.components.keys()
+            }
+        )
+
+        self.observation_space = spaces.Dict(
+            {
+                "balance": spaces.Box(-1e4, 1e4, shape=(1,), dtype=np.float32),
+                "total_generation": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
+                "total_load": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
+            }
+        )
 
     def _ctx(self, action):
         return {
