@@ -2,29 +2,24 @@ import numpy as np
 from app.src.env.components.generation.base import BaseSolarGenerationComponent
 
 
-class MockSolarProduction(BaseSolarGenerationComponent):
-    def __init__(self):
-        super().__init__()
-
-    def solar_generate(
-        self,
-        time: float,
-        cloud: float,
-        capacity_kw: float,
-        rng: np.random.Generator,
-    ) -> float:
-        """
-        Solar production depends on the time of day, cloud cover, and the capacity of the solar panels.
-        Generate synthetic solar production data based on time of day, cloud cover, and solar panel capacity.
-        The solar production follows a sinusoidal pattern peaking around midday, with cloud cover reducing the production.
-
-        Returns: Power output in kW
-        """
-        _ = rng
-        daylight = max(0, np.sin((time - 6) / 12 * np.pi))
-        return (capacity_kw * daylight * (1 - cloud)) if self.on else 0.0
-
-
 class SolarProduction(BaseSolarGenerationComponent):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, name="solar", config=None):
+        super().__init__(name, config)
+
+    def step(self, ctx: dict) -> dict:
+        """Injectable step interface for MicrogridSystem."""
+        if not self.on:
+            return {"power": 0.0, "source": self.name, "clean": True}
+
+        time = ctx.get("time", 0)
+        cloud = ctx.get("cloud", 0.0)
+
+        # Solar production follows sinusoidal pattern with cloud cover reduction
+        daylight = max(0, np.sin((time - 6) / 12 * np.pi))
+        power = self.capacity_kw * daylight * (1 - cloud)
+
+        return {
+            "power": power,
+            "source": self.name,
+            "clean": True,
+        }

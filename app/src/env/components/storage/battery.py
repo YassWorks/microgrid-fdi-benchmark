@@ -4,21 +4,8 @@ from app.src.env.components.storage.base import BaseESSComponent
 class Battery(BaseESSComponent):
     """Battery model with explicit charge/discharge commands in kW."""
 
-    def __init__(
-        self,
-        capacity_kwh: float = 100.0,
-        soc: float = 0.5,
-        efficiency: float = 0.95,
-        max_charge_kw: float = 20.0,
-        max_discharge_kw: float = 20.0,
-    ):
-        super().__init__(
-            capacity_kwh=capacity_kwh,
-            soc=soc,
-            efficiency=efficiency,
-            max_charge_kw=max_charge_kw,
-            max_discharge_kw=max_discharge_kw,
-        )
+    def __init__(self, name: str, config=None):
+        super().__init__(name=name, config=config)
 
     def charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
         """
@@ -68,6 +55,25 @@ class Battery(BaseESSComponent):
 
         return actual_output_kwh / dt_hours
 
+    def step(self, ctx: dict) -> dict:
+        """Injectable step interface for MicrogridSystem."""
+        action = ctx.get("action", {}).get(self.name, 0.0)
 
-class MockBattery(Battery):
-    pass
+        # Positive action = discharge, negative action = charge
+        power = 0.0
+        if action > 0:
+            power = self.discharge(action)
+        elif action < 0:
+            power = -self.charge(-action)
+
+        return {
+            "power": power,
+            "source": self.name,
+            "soc": self.soc,
+            "capacity_kwh": self.capacity_kwh,
+        }
+
+    def reset(self, ctx: dict):
+        """Reset battery state."""
+        init_soc = self.config.get("init_soc", 0.5)
+        self.soc = float(init_soc)

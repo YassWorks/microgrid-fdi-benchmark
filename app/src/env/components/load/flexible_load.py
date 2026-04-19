@@ -2,28 +2,26 @@ import numpy as np
 from app.src.env.components.load.base import BaseLoadComponent
 
 
-class MockFlexibleLoadComponent(BaseLoadComponent):
-    def __init__(self):
-        super().__init__(is_critical=False)
+class FlexibleLoadComponent(BaseLoadComponent):
+    def __init__(self, name="flexible_load", config=None):
+        super().__init__(name, config=config)
+        if self.config.get("is_critical") is None:
+            self.config["is_critical"] = False
 
-    def load_consume(self, time: float, rng: np.random.Generator) -> float:
-        """
-        Generate synthetic flexible load data based on time of day.
-        Simulates shiftable loads like HVAC or EV charging that peak in the afternoon.
+    def step(self, ctx: dict) -> dict:
+        """Injectable step interface for MicrogridSystem."""
+        time = ctx.get("time", 0)
+        rng = ctx.get("rng", np.random.default_rng())
 
-        Returns: Power demand in kW
-        """
+        # Generate synthetic flexible load
         base_kw = 10.0
-
-        afternoon_peak_kw = 15.0 * np.exp(
-            -((time - 14) ** 2) / 8
-        )  # afternoon peak around 2 PM
-
+        afternoon_peak_kw = 15.0 * np.exp(-((time - 14) ** 2) / 8)
         noise_kw = rng.normal(0, 1.5)
 
-        return max(2.0, base_kw + afternoon_peak_kw + noise_kw)
+        power = -max(2.0, base_kw + afternoon_peak_kw + noise_kw)
 
-
-class FlexibleLoadComponent(BaseLoadComponent):
-    def __init__(self):
-        super().__init__(is_critical=False)
+        return {
+            "power": power,
+            "source": self.name,
+            "is_critical": False,
+        }

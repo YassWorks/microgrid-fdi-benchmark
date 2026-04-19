@@ -2,28 +2,26 @@ import numpy as np
 from app.src.env.components.external.base import BasePriceDataComponent
 
 
-class MockPriceData(BasePriceDataComponent):
-    def __init__(self):
-        super().__init__()
+class PriceData(BasePriceDataComponent):
+    def __init__(self, name="price", config=None):
+        super().__init__(name, config)
 
-    def generate_price(self, time: float, rng: np.random.Generator) -> float:
-        """
-        Generate synthetic electricity price data based on time of day.
-        The price follows a pattern with higher prices during peak hours (evening) and lower prices during off-peak hours (night and early morning).
-        The price is influenced by a base level (=0.2) and a multiplier during peak hours (=1.5).
+    def step(self, ctx: dict) -> dict:
+        """Injectable step interface for MicrogridSystem."""
+        time = ctx.get("time", 0)
+        rng = ctx.get("rng", np.random.default_rng())
 
-        In $/kWh.
-        """
+        # Generate synthetic electricity price based on time of day
         peak = time in range(18, 23)
         base_price = 0.2
-        peak_multiplier = 1.5
         if peak:
-            base_price *= peak_multiplier
+            base_price *= 1.5
 
         price = base_price + rng.normal(0, 0.05)
-        return max(0.1, price)  # In $/kWh
+        price = max(0.1, price)
 
-
-class PriceData(BasePriceDataComponent):
-    def __init__(self):
-        super().__init__()
+        return {
+            "power": 0.0,
+            "source": self.name,
+            "price": price,
+        }
