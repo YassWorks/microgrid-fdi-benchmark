@@ -20,6 +20,4 @@ RUN useradd --create-home --shell /bin/bash appuser && chown -R appuser:appuser 
 
 USER appuser
 
-# EXPOSE 8000
-
-CMD ["echo", "test"]
+CMD ["python", "-m", "app.main"]

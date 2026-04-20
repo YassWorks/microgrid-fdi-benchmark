@@ -3,8 +3,6 @@ services:
     container_name: microgrid
     build:
       context: .
-    # ports:
-    #   - 8000:8000
     env_file:
       - .env
     depends_on:
@@ -12,6 +10,8 @@ services:
         condition: service_healthy
     networks:
       - app_network
+    volumes:
+      - .cache:/app/.cache
 
   redis:
     image: redis:7-alpine

@@ -10,7 +10,7 @@ class MicrogridSystem:
     def step(self, ctx):
         results = {}
 
-        # 1. Components step
+        # 1. components step
         for name, comp in self.components.items():
             results[name] = comp.step(ctx)
 
