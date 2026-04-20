@@ -1,7 +1,13 @@
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
+
 from app.src.env.composite.microgrid_system import MicrogridSystem
+from app.src.env.evaluation.simple_reward import get_simple_reward
+from app.src.utils.logger import get_logger
+
+
+logger = get_logger(__name__)
 
 
 class MicrogridEnv(gym.Env):
@@ -20,13 +26,15 @@ class MicrogridEnv(gym.Env):
                 for name in system.components.keys()
             }
         )
-
         self.observation_space = spaces.Dict(
             {
                 "balance": spaces.Box(-1e4, 1e4, shape=(1,), dtype=np.float32),
                 "total_generation": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
                 "total_load": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
             }
+        )
+        logger.info(
+            f"Initialized MicrogridEnv with action space: {self.action_space} and observation space: {self.observation_space}"
         )
 
     def _ctx(self, action):
@@ -59,9 +67,13 @@ class MicrogridEnv(gym.Env):
         ctx = self._ctx(action_dict)
         out = self.system.step(ctx)
 
-        reward = -abs(out["balance"])
+        reward = get_simple_reward(out)
 
         done = self.time >= self.episode_horizon
+
+        logger.debug(
+            f"Step {self.time}: Action: {action_dict}, Output: {out}, Reward: {reward}, Done: {done}"
+        )
 
         return self._obs(out), reward, done, False, out
 

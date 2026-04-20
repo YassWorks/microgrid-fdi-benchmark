@@ -8,3 +8,5 @@ __pycache__/
 .ruff_cache/
 .github/instructions/
 .pytest_cache/
+.cache/
+references/

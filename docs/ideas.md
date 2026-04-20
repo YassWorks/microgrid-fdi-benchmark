@@ -1,6 +1,0 @@
-- For the components that form the microgrid system, think of creating them as classes:
-    - class per componentn all inheriting from a base class
-    - optional interference property to allow for external edits that mimic cyber attacks
-    - microgrid will host instances of these components and will be responsible for their interactions
-    - structure them so that the microgrid can be hightly customizable and not rigid
-    - use composite pattern to treat individual components and their compositions uniformly, allowing for flexible system design and management. All load components can be treated as a single load, and all generation components can be treated as a single generator, while still allowing for individual component management when needed.
