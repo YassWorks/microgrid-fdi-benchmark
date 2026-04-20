@@ -9,3 +9,4 @@ __pycache__/
 .github/instructions/
 .pytest_cache/
 .cache/
+references/
