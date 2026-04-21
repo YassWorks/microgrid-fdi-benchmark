@@ -28,7 +28,7 @@ class MicrogridEnv(gym.Env):
         )
         self.observation_space = spaces.Dict(
             {
-                "balance": spaces.Box(-1e4, 1e4, shape=(1,), dtype=np.float32),
+                "supply_demand_gap": spaces.Box(-1e4, 1e4, shape=(1,), dtype=np.float32),
                 "total_generation": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
                 "total_load": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
             }
@@ -79,7 +79,7 @@ class MicrogridEnv(gym.Env):
 
     def _obs(self, out):
         return {
-            "balance": np.array([out["balance"]], dtype=np.float32),
+            "supply_demand_gap": np.array([out["supply_demand_gap"]], dtype=np.float32),
             "total_generation": np.array([out["total_generation"]], dtype=np.float32),
             "total_load": np.array([out["total_load"]], dtype=np.float32),
         }

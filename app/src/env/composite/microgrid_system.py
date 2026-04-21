@@ -24,14 +24,14 @@ class MicrogridSystem:
         # 4. global metrics
         total_gen = sum(v["power"] for v in results.values() if v.get("power", 0) > 0)
         total_load = sum(-v["power"] for v in results.values() if v.get("power", 0) < 0)
-        balance = total_gen - total_load
+        supply_demand_gap = total_gen - total_load
 
         return {
             "results": results,
             "flows": flows,
             "total_generation": total_gen,
             "total_load": total_load,
-            "balance": balance,
+            "supply_demand_gap": supply_demand_gap,
         }
 
     def _compute_flows(self, results):

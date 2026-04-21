@@ -21,7 +21,7 @@ Execution is synchronous and single-step. At each step:
 2. Every component is stepped once.
 3. Optional attacker mutates results.
 4. Producer-consumer flows are greedily matched.
-5. Global totals and balance are computed.
+5. Global totals and supply_demand_gap are computed.
 
 ## 2) Core Classes and Contracts
 
@@ -50,7 +50,7 @@ File: `app/src/env/composite/microgrid_system.py`
 		"flows": list[dict],
 		"total_generation": float,
 		"total_load": float,
-		"balance": float,
+		"supply_demand_gap": float,
 }
 ~~~
 
@@ -63,7 +63,7 @@ Aggregate definitions:
 
 - `total_generation = sum(power_i for power_i > 0)`
 - `total_load = sum(-power_i for power_i < 0)`
-- `balance = total_generation - total_load`
+- `supply_demand_gap = total_generation - total_load`
 
 ### `MicrogridEnv`
 
@@ -72,7 +72,7 @@ File: `app/src/env/microgrid.py`
 Implements Gymnasium `Env` with:
 
 - `action_space = spaces.Dict({component_name: Box(-1, 1, shape=(1,), dtype=float32)})`
-- `observation_space = spaces.Dict({balance, total_generation, total_load})`
+- `observation_space = spaces.Dict({supply_demand_gap, total_generation, total_load})`
 - `step(action)` returns `(obs, reward, done, truncated, info)`
 	- `reward` comes from `get_simple_reward(out)`.
 	- `done` when `time >= episode_horizon`.
@@ -88,10 +88,10 @@ File: `app/src/env/evaluation/simple_reward.py`
 Current reward is:
 
 $$
-r_t = -|\text{balance}_t|
+r_t = -|\text{supply_demand_gap}_t|
 $$
 
-This penalizes net imbalance without explicit cost, emissions, or critical-load penalties.
+This penalizes net imsupply_demand_gap without explicit cost, emissions, or critical-load penalties.
 
 ## 3) Component Taxonomy and Runtime Behavior
 
@@ -566,7 +566,7 @@ Recommended additional tests for maintainability:
 
 - Weather component outputs `cloud_cover`, while `SolarProduction` reads `cloud` from context.
 	- If you want weather-driven solar behavior, inject `cloud` explicitly into context or align field naming.
-- `StateGrid` currently does not automatically balance residual deficits/excess in `MicrogridSystem.step`; it behaves as a passive connection component by default.
+- `StateGrid` currently does not automatically supply_demand_gap residual deficits/excess in `MicrogridSystem.step`; it behaves as a passive connection component by default.
 - The reward function is intentionally minimal and may be insufficient for cost-aware or resilience-focused control objectives.
 
 ## 11) Internal References

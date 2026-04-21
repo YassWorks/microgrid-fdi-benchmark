@@ -46,7 +46,7 @@ def test_reset_returns_observation_matching_space(default_system):
 
     assert obs is not None
     assert isinstance(obs, dict)
-    assert "balance" in obs
+    assert "supply_demand_gap" in obs
     assert "total_generation" in obs
     assert "total_load" in obs
     assert isinstance(info, dict)
@@ -111,4 +111,4 @@ def test_multiple_steps(default_system):
         if done:
             break
 
-    assert total_reward < 0  # Rewards are negative (penalty for imbalance)
+    assert total_reward < 0  # Rewards are negative (penalty for gap)
