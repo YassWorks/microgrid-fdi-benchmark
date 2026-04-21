@@ -1,4 +1,14 @@
+from app.src.utils.logger import get_logger
+
+
+logger = get_logger(__name__)
+
+
 class MicrogridSystem:
+    """
+    A composite system that contains multiple components and an optional attacker.
+    """
+
     def __init__(self, components: dict, attacker=None):
         self.components = components
         self.attacker = attacker
@@ -50,4 +60,5 @@ class MicrogridSystem:
                     producers[p] -= flow
                     consumers[c] -= flow
 
+        logger.debug(f"Computed flows: {flows}")
         return flows

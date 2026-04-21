@@ -53,14 +53,6 @@ components:
     controllable: false
     config: {}
 
-  grid:
-    type: grid
-    controllable: true
-    action: 0.0
-    config:
-      max_import_kw: 1000
-      max_export_kw: 500
-
   battery_1:
     type: battery
     controllable: true

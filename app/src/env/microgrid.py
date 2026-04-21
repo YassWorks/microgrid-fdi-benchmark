@@ -11,14 +11,16 @@ logger = get_logger(__name__)
 
 
 class MicrogridEnv(gym.Env):
+    """Custom Gym environment for microgrid simulation."""
+
     def __init__(self, system: MicrogridSystem, episode_horizon=100):
         super().__init__()
 
         self.system = system
         self.episode_horizon = episode_horizon
         self.time = 0
-
         self.np_random = np.random.default_rng()
+        self.balance = 1000.0  # initial balance for trading with the main grid
 
         self.action_space = spaces.Dict(
             {
@@ -28,13 +30,18 @@ class MicrogridEnv(gym.Env):
         )
         self.observation_space = spaces.Dict(
             {
-                "supply_demand_gap": spaces.Box(-1e4, 1e4, shape=(1,), dtype=np.float32),
+                "supply_demand_gap": spaces.Box(
+                    -1e4, 1e4, shape=(1,), dtype=np.float32
+                ),
                 "total_generation": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
                 "total_load": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
+                "balance": spaces.Box(0, 1e6, shape=(1,), dtype=np.float32),
             }
         )
         logger.info(
-            f"Initialized MicrogridEnv with action space: {self.action_space} and observation space: {self.observation_space}"
+            f"Initialized MicrogridEnv with:\n\n"
+            f"Action Space:\n{self.action_space}\n\n"
+            f"Observation Space:\n{self.observation_space}\n"
         )
 
     def _ctx(self, action):
