@@ -13,7 +13,7 @@ The simulation stack has three layers:
 
 - Environment API layer: `MicrogridEnv` wraps the simulator with Gymnasium-compatible `reset` and `step`.
 - System orchestration layer: `MicrogridSystem` executes all components, applies optional attacks, computes power flows, and emits aggregate metrics.
-- Component layer: typed components (generation, storage, load, grid, external, EMS) implement `step(ctx) -> dict`.
+- Component layer: typed components (generation, storage, load, external, EMS) implement `step(ctx) -> dict`.
 
 Execution is synchronous and single-step. At each step:
 
@@ -206,23 +206,7 @@ File: `app/src/env/components/load/flexible_load.py`
 - Synthetic demand with afternoon peak + Gaussian noise.
 - Always returns negative `power` and `is_critical=False`.
 
-## 3.4 Grid
-
-Base file: `app/src/env/components/grid/base.py`
-
-### StateGrid
-
-File: `app/src/env/components/grid/state_grid.py`
-
-- Defines import/export capability:
-	- `max_import_kw`
-	- `max_export_kw`
-- Provides helper methods:
-	- `grid_generate(need)`
-	- `grid_sink(power)`
-- Current `step` is passive (`power=0.0`, connection metadata only).
-
-## 3.5 External Data
+## 3.4 External Data
 
 Base file: `app/src/env/components/external/base.py`
 
@@ -240,7 +224,7 @@ File: `app/src/env/components/external/weather.py`
 - Generates synthetic temperature, cloud cover, wind speed.
 - Returns `cloud_cover` and `wind_speed` fields (plus temperature), with `power=0.0`.
 
-## 3.6 EMS
+## 3.5 EMS
 
 Files:
 
@@ -360,14 +344,6 @@ classDiagram
 		}
 		class Battery
 
-		class BaseMainGridComponent
-		class StateGrid {
-				+float max_import_kw
-				+float max_export_kw
-				+grid_generate(need) float
-				+grid_sink(power) float
-		}
-
 		class BaseExternalDataComponent
 		class BasePriceDataComponent
 		class BaseWeatherDataComponent
@@ -415,9 +391,6 @@ classDiagram
 
 		BaseComponent <|-- BaseESSComponent
 		BaseESSComponent <|-- Battery
-
-		BaseComponent <|-- BaseMainGridComponent
-		BaseMainGridComponent <|-- StateGrid
 
 		BaseComponent <|-- BaseExternalDataComponent
 		BaseExternalDataComponent <|-- BasePriceDataComponent
@@ -566,7 +539,6 @@ Recommended additional tests for maintainability:
 
 - Weather component outputs `cloud_cover`, while `SolarProduction` reads `cloud` from context.
 	- If you want weather-driven solar behavior, inject `cloud` explicitly into context or align field naming.
-- `StateGrid` currently does not automatically supply_demand_gap residual deficits/excess in `MicrogridSystem.step`; it behaves as a passive connection component by default.
 - The reward function is intentionally minimal and may be insufficient for cost-aware or resilience-focused control objectives.
 
 ## 11) Internal References
@@ -585,8 +557,6 @@ Primary implementation files:
 - `app/src/env/components/load/base.py`
 - `app/src/env/components/load/critical_load.py`
 - `app/src/env/components/load/flexible_load.py`
-- `app/src/env/components/grid/base.py`
-- `app/src/env/components/grid/state_grid.py`
 - `app/src/env/components/external/base.py`
 - `app/src/env/components/external/pricing.py`
 - `app/src/env/components/external/weather.py`
