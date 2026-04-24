@@ -10,6 +10,8 @@ logger = get_logger(__name__)
 
 
 class MicrogridEnv(gym.Env):
+    """Custom Gym environment for microgrid management."""
+
     def __init__(
         self,
         system: MicrogridSystem,
@@ -35,6 +37,52 @@ class MicrogridEnv(gym.Env):
             f"Initialized MicrogridEnv with horizon={episode_horizon}, "
             f"max_import={max_import_kw}, max_export={max_export_kw}"
         )
+
+    def reset(self, seed=None, options=None):
+        super().reset(seed=seed)
+
+        self.time = 0
+        self.np_random = np.random.default_rng()
+        
+        ctx = {"time": self.time, "rng": self.np_random}
+        self.system.reset(ctx)
+        out = self.system.build_observation_from_system(ctx)
+
+        return self.build_observation(out), {}
+
+    def step(self, action):
+        self.time += 1
+        ctx = {"time": self.time, "rng": self.np_random}
+
+        out = self.system.step(ctx, action)
+
+        reward = out.get("reward", 0.0)
+
+        terminated = self.time >= self.episode_horizon
+        termination_penalty = 0.0
+
+        if out["needed_import_kwh"] > self.max_import_kw:
+            termination_penalty = (
+                abs(out["needed_import_kwh"] - self.max_import_kw) * 10.0
+            )
+            terminated = True
+        elif out["excess_export_kwh"] > self.max_export_kw:
+            termination_penalty = (
+                abs(out["excess_export_kwh"] - self.max_export_kw) * 10.0
+            )
+            terminated = True
+        elif self.balance + out["grid_balance_delta"] < 0:
+            termination_penalty = abs(self.balance + out["grid_balance_delta"]) * 10.0
+            terminated = True
+
+        self.balance += out["grid_balance_delta"]
+        reward -= termination_penalty
+
+        logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
+        
+        truncated = False
+
+        return self.build_observation(out), reward, terminated, truncated, out
 
     def _build_action_space(self) -> spaces.Dict:
         generation = [
@@ -96,50 +144,7 @@ class MicrogridEnv(gym.Env):
                 obs_dict[name]["soc"] = spaces.Box(0, 1, shape=(1,), dtype=np.float32)
         return spaces.Dict(obs_dict)
 
-    def reset(self, seed=None, options=None):
-        super().reset(seed=seed)
-
-        self.time = 0
-        self.np_random = np.random.default_rng()
-        ctx = {"time": self.time, "rng": self.np_random}
-        self.system.reset(ctx)
-        out = self.system.step(ctx, {})
-
-        return self._obs(out), {}
-
-    def step(self, action):
-        self.time += 1
-        ctx = {"time": self.time, "rng": self.np_random}
-
-        out = self.system.step(ctx, action)
-
-        reward = out.get("reward", 0.0)
-
-        done = self.time >= self.episode_horizon
-        termination_penalty = 0.0
-
-        if out["needed_import_kwh"] > self.max_import_kw:
-            termination_penalty = (
-                abs(out["needed_import_kwh"] - self.max_import_kw) * 10.0
-            )
-            done = True
-        elif out["excess_export_kwh"] > self.max_export_kw:
-            termination_penalty = (
-                abs(out["excess_export_kwh"] - self.max_export_kw) * 10.0
-            )
-            done = True
-        elif self.balance + out["grid_balance_delta"] < 0:
-            termination_penalty = abs(self.balance + out["grid_balance_delta"]) * 10.0
-            done = True
-
-        self.balance += out["grid_balance_delta"]
-        reward -= termination_penalty
-
-        logger.debug(f"Step {self.time}: Reward={reward}, Done={done}")
-
-        return self._obs(out), reward, done, False, out
-
-    def _obs(self, out):
+    def build_observation(self, out):
         obs = out.get("observation", {})
         obs["time"] = np.array([self.time], dtype=np.float32)
         obs["balance"] = np.array([self.balance], dtype=np.float32)
