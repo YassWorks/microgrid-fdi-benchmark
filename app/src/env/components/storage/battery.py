@@ -9,7 +9,7 @@ class Battery(BaseESSComponent):
         init_soc = self.config.get("init_soc", 0.5)
         self.soc = float(init_soc)
 
-    def step(self, ctx: dict) -> dict:
+    def step(self, ctx: dict, setpoints: dict) -> dict:
         return {"charge_power": 0.0, "discharge_power": 0.0, "soc": self.soc}
 
     def apply_charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:

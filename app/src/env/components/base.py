@@ -8,5 +8,5 @@ class BaseComponent:
         # stateless components can use the default lifecycle reset.
         return None
 
-    def step(self, ctx: dict) -> dict:
+    def step(self, ctx: dict, setpoints: dict) -> dict:
         raise NotImplementedError

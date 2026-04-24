@@ -6,7 +6,7 @@ class LoadComponent(BaseComponent):
     def __init__(self, name: str, config=None):
         super().__init__(name, type="load", config=config)
 
-    def step(self, ctx: dict) -> dict:
+    def step(self, ctx: dict, setpoints: dict) -> dict:
         time = ctx.get("time", 0)
         rng = ctx.get("rng", np.random.default_rng())
 
