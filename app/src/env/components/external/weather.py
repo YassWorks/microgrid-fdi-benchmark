@@ -15,7 +15,6 @@ class WeatherData(BaseWeatherDataComponent):
         wind = np.clip(rng.normal(8, 2), 0, 20)
 
         return {
-            "power": 0.0,
             "temperature": temperature,
             "cloud_cover": cloud,
             "wind_speed": wind,

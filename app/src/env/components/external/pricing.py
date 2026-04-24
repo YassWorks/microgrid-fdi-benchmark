@@ -18,6 +18,5 @@ class PriceData(BasePriceDataComponent):
         price = max(0.1, price)
 
         return {
-            "power": 0.0,
             "price": price,
         }
