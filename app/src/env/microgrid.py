@@ -58,9 +58,10 @@ class MicrogridEnv(gym.Env):
 
         reward = out.get("reward", 0.0)
 
-        terminated = self.time >= self.episode_horizon
+        truncated = self.time >= self.episode_horizon
         termination_penalty = 0.0
 
+        terminated = False
         if out["needed_import_kwh"] > self.max_import_kw:
             termination_penalty = (
                 abs(out["needed_import_kwh"] - self.max_import_kw) * 10.0
@@ -80,8 +81,6 @@ class MicrogridEnv(gym.Env):
 
         logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
         
-        truncated = False
-
         return self.build_observation(out), reward, terminated, truncated, out
 
     def _build_action_space(self) -> spaces.Dict:
