@@ -10,7 +10,15 @@ class Battery(BaseESSComponent):
         self.soc = float(init_soc)
 
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        return {"charge_power": 0.0, "discharge_power": 0.0, "soc": self.soc}
+        charge_kw = setpoints.get("charge_power", 0.0)
+        discharge_kw = setpoints.get("discharge_power", 0.0)
+
+        dt_hours = ctx.get("dt_hours", 1.0)
+
+        actual_charge = self.apply_charge(charge_kw, dt_hours)
+        actual_discharge = self.apply_discharge(discharge_kw, dt_hours)
+
+        return {"power": actual_discharge - actual_charge, "charge_power": actual_charge, "discharge_power": actual_discharge, "soc": self.soc}
 
     def apply_charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
         requested_kw = min(max(float(requested_kw), 0.0), self.max_charge_kw)
