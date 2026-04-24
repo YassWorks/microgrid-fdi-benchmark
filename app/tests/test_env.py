@@ -16,10 +16,12 @@ def system():
     components = {
         "solar_1": SolarProduction("solar_1", {"capacity_kw": 100}),
         "load_1": LoadComponent("load_1", {}),
-        "battery_1": Battery("battery_1", {"capacity_kwh": 100, "init_soc": 0.5}),
     }
-    ems = DeterministicEMS("ems", {})
-    return MicrogridSystem(components, ems)
+    penalties = {
+        "load_shedding_penalty_per_kwh": 1.0,
+        "curtailment_penalty_per_kwh": 1.0,
+    }
+    return MicrogridSystem(components, penalties)
 
 
 @pytest.fixture
@@ -50,7 +52,7 @@ def test_step_returns_expected_signature(env):
             },
         },
         "setpoints": {
-            "solar_1": np.array([1.0], dtype=np.float32),
+            "solar_1": {"generation_intensity": 1.0},
         },
     }
 
@@ -68,15 +70,28 @@ def test_episode_ends_after_horizon():
         "solar_1": SolarProduction("solar_1", {"capacity_kw": 100}),
         "load_1": LoadComponent("load_1", {}),
     }
-    ems = DeterministicEMS("ems", {})
-    system = MicrogridSystem(components, ems)
+    penalties = {
+        "load_shedding_penalty_per_kwh": 1.0,
+        "curtailment_penalty_per_kwh": 1.0,
+    }
+    system = MicrogridSystem(components, penalties)
     env = MicrogridEnv(system, episode_horizon=5)
 
     env.reset()
 
     done = False
     for step_num in range(5):
-        _, _, done, _, _ = env.step({})
+        action = {
+            "routing": {
+                "solar_1": {
+                    "load_1": np.array([1.0], dtype=np.float32),
+                },
+            },
+            "setpoints": {
+                "solar_1": {"generation_intensity": 1.0},
+            },
+        }
+        _, _, done, _, _ = env.step(action)
         if step_num < 4:
             assert done is False
 

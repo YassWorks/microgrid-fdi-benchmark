@@ -1,6 +1,6 @@
 from typing import Any
 
-from app.src.attacks import BaseAttacker
+from app.src.attacks.base import BaseAttacker
 from app.src.env.evaluation.reward import compute_reward
 from app.src.utils.logger import get_logger
 
