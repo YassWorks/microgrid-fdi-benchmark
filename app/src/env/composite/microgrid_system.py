@@ -30,7 +30,11 @@ class MicrogridSystem:
         self.attacker = attacker
         self.penalties = penalties
         self.ems = next(
-            (comp for comp in self.components.values() if getattr(comp, "type", "") == "ems"),
+            (
+                comp
+                for comp in self.components.values()
+                if getattr(comp, "type", "") == "ems"
+            ),
             None,
         )
         self._last_observation: dict[str, Any] | None = None
@@ -42,9 +46,11 @@ class MicrogridSystem:
         self._last_observation = None
 
     def step(self, ctx: dict, action: dict) -> dict[str, Any]:
-        """Execute one simulation step with the given action."""
-        # We keep the latest observation snapshot so EMS decisions are based on
-        # a coherent previous state (not on freshly re-sampled stochastic values).
+        """
+        Execute one simulation step with the given action.
+        We keep the latest observation snapshot so EMS decisions are based on
+        a coherent previous state (not on freshly re-sampled stochastic values).
+        """
         if self._last_observation is None:
             self._last_observation = self.build_observation_from_system(ctx)
         observation = self._last_observation
@@ -74,10 +80,12 @@ class MicrogridSystem:
     def _resolve_action(
         self, ctx: dict, action: dict, observation: dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        # Merge order:
-        # 1) EMS default action
-        # 2) caller-provided manual overrides
-        # 3) attacker perturbation (if present)
+        """
+        Merge order:
+        1) EMS default action
+        2) caller-provided manual overrides
+        3) attacker perturbation (if present)
+        """
         ems_action = self.ems.decide(observation) if self.ems else {}
         routing, setpoints = self._extract_action_fields(ems_action)
 
@@ -97,15 +105,19 @@ class MicrogridSystem:
     def _simulate_once(
         self, ctx: dict, setpoints: dict
     ) -> tuple[dict[str, Any], dict[str, dict], dict[str, dict]]:
-        # Keep one deterministic pass per timestep to avoid double-stepping
-        # components when generating observations.
+        """
+        Keep one deterministic pass per timestep to avoid double-stepping
+        components when generating observations.
+        """
         step_ctx = dict(ctx)
         external_results = self._step_external_components(step_ctx)
         self._inject_external_context(step_ctx, external_results)
         results = self._step_components(step_ctx, setpoints)
         return step_ctx, external_results, results
 
-    def _extract_action_fields(self, action: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    def _extract_action_fields(
+        self, action: Any
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         if not isinstance(action, Mapping):
             return {}, {}
         routing = action.get("routing", {})
@@ -120,7 +132,9 @@ class MicrogridSystem:
             # EMS/external are controllers/data providers, not dispatched assets.
             if comp.type in {"ems", "external"}:
                 continue
-            raw_setpoints = setpoints.get(name, {}) if isinstance(setpoints, Mapping) else {}
+            raw_setpoints = (
+                setpoints.get(name, {}) if isinstance(setpoints, Mapping) else {}
+            )
             comp_setpoints = self._normalize_component_setpoints(comp, raw_setpoints)
             results[name] = comp.step(ctx, comp_setpoints)
         return results
@@ -134,9 +148,13 @@ class MicrogridSystem:
             external_results[name] = result if isinstance(result, Mapping) else {}
         return external_results
 
-    def _inject_external_context(self, ctx: dict, external_results: dict[str, dict]) -> None:
-        # Components consume weather/price via ctx. We consolidate external
-        # component outputs here so generation/load logic can read them naturally.
+    def _inject_external_context(
+        self, ctx: dict, external_results: dict[str, dict]
+    ) -> None:
+        """
+        Components consume weather/price via ctx. We consolidate external
+        component outputs here so generation/load logic can read them naturally.
+        """
         weather_ctx: dict[str, Any] = {}
         price_ctx: dict[str, Any] = {}
         for data in external_results.values():
@@ -151,9 +169,13 @@ class MicrogridSystem:
         if price_ctx:
             ctx["price"] = price_ctx
 
-    def _normalize_component_setpoints(self, comp: Any, raw_setpoints: Any) -> dict[str, float]:
-        # Accept both dict-style setpoints and scalar Box samples.
-        # This keeps action parsing robust for manual actions and random samples.
+    def _normalize_component_setpoints(
+        self, comp: Any, raw_setpoints: Any
+    ) -> dict[str, float]:
+        """
+        Accept both dict-style setpoints and scalar Box samples.
+        This keeps action parsing robust for manual actions and random samples.
+        """
         if isinstance(raw_setpoints, Mapping):
             return dict(raw_setpoints)
 
@@ -180,8 +202,10 @@ class MicrogridSystem:
     def _build_observation_from_outputs(
         self, results: dict[str, dict], external_results: dict[str, dict]
     ) -> dict[str, Any]:
-        # Observation is built from the same outputs computed in this timestep.
-        # No component.step() call here -> no accidental stochastic drift.
+        """
+        Observation is built from the same outputs computed in this timestep.
+        No component.step() call here -> no accidental stochastic drift.
+        """
         obs: dict[str, Any] = {}
         for name, comp in self.components.items():
             if comp.type == "ems":
@@ -197,7 +221,11 @@ class MicrogridSystem:
 
             result = results.get(name, {})
             obs[name] = {
-                "power": float(result.get("power", 0.0)) if isinstance(result, Mapping) else 0.0,
+                "power": (
+                    float(result.get("power", 0.0))
+                    if isinstance(result, Mapping)
+                    else 0.0
+                ),
                 "type": comp.type,
             }
             if comp.type == "storage":
@@ -205,8 +233,10 @@ class MicrogridSystem:
         return obs
 
     def _storage_observation_fields(self, comp: Any) -> dict[str, float]:
-        # Surface battery capabilities/limits to EMS via observation so EMS
-        # stays policy-focused and storage-specific constraints stay on storage.
+        """
+        Surface battery capabilities/limits to EMS via observation so EMS
+        stays policy-focused and storage-specific constraints stay on storage.
+        """
         return {
             "soc": comp.soc,
             "max_charge_kw": float(getattr(comp, "max_charge_kw", 0.0)),
@@ -215,8 +245,12 @@ class MicrogridSystem:
             "min_discharge_soc": float(comp.config.get("min_discharge_soc", 0.2)),
         }
 
-    def _sum_by_type(self, results: dict, comp_type: str, field: str = "power") -> float:
-        # Small helper used by stabilizer to reduce repeated aggregation code.
+    def _sum_by_type(
+        self, results: dict, comp_type: str, field: str = "power"
+    ) -> float:
+        """
+        Small helper used by stabilizer to reduce repeated aggregation code.
+        """
         total = 0.0
         for name, comp in self.components.items():
             if comp.type != comp_type:
@@ -225,9 +259,11 @@ class MicrogridSystem:
         return total
 
     def _stabilize(self, results: dict, routing: dict) -> dict[str, Any]:
-        """Ensure physical consistency by balancing generation and demand."""
-        # Current stabilizer is aggregate-level accounting.
-        # Routing is passed through for upcoming routing-constrained dispatch work.
+        """
+        Ensure physical consistency by balancing generation and demand.
+        Current stabilizer is aggregate-level accounting.
+        Routing is passed through for upcoming routing-constrained dispatch work.
+        """
         generation = self._sum_by_type(results, "generation")
         load_demand = self._sum_by_type(results, "load")
         storage_discharge = self._sum_by_type(results, "storage", "discharge_power")
@@ -249,7 +285,8 @@ class MicrogridSystem:
         )
         load_shedding_rate = float(
             self.penalties.get(
-                "load_shedding", self.penalties.get("load_shedding_penalty_per_kwh", 0.0)
+                "load_shedding",
+                self.penalties.get("load_shedding_penalty_per_kwh", 0.0),
             )
         )
         curtailment_penalty = curtailed * curtailment_rate
@@ -269,7 +306,7 @@ class MicrogridSystem:
         }
 
     def _to_float(self, value: Any) -> float:
-        # Normalizes numpy scalars / native numbers into float safely.
+        """Normalizes numpy scalars / native numbers into float safely."""
         if hasattr(value, "item"):
             value = value.item()
         try:

@@ -7,9 +7,11 @@ class DeterministicEMS(BaseEMSComponent):
         generation_names = []
         load_names = []
         storage_names = []
+        charging_batteries = []
+        
         generation_power = 0.0
         load_power = 0.0
-        charging_batteries = []
+        
         storage_max_charge: dict[str, float] = {}
         storage_max_discharge: dict[str, float] = {}
         storage_full_soc_threshold: dict[str, float] = {}
