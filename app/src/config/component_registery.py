@@ -27,6 +27,5 @@ COMPONENT_REGISTRY = {
     "load": LoadComponent,
     "price": PriceData,
     "weather": WeatherData,
-    "ems": DeterministicEMS,
     "deterministic_ems": DeterministicEMS,
 }

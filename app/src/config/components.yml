@@ -32,7 +32,7 @@ components:
     config: {}
 
   ems_1:
-    type: ems
+    type: deterministic_ems
     config: {}
 
 grid:
