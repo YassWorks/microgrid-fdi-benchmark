@@ -33,16 +33,20 @@ class MicrogridSystem:
             (comp for comp in self.components.values() if getattr(comp, "type", "") == "ems"),
             None,
         )
+        self._last_observation: dict[str, Any] | None = None
 
     def reset(self, ctx: dict) -> None:
         """Reset all components to their initial state."""
         for comp in self.components.values():
             comp.reset(ctx)
+        self._last_observation = None
 
     def step(self, ctx: dict, action: dict) -> dict[str, Any]:
         """Execute one simulation step with the given action."""
-        # 1) Build current observation snapshot and ask EMS for an action.
-        observation = self.build_observation_from_system(ctx)
+        # 1) EMS acts on the latest known system observation (from reset/previous step).
+        if self._last_observation is None:
+            self._last_observation = self.build_observation_from_system(ctx)
+        observation = self._last_observation
         ems_action = self.ems.decide(observation) if self.ems else {}
         routing, setpoints = self._extract_action_fields(ems_action)
 
@@ -60,12 +64,15 @@ class MicrogridSystem:
             )
             routing, setpoints = self._extract_action_fields(attacked_action)
 
-        # 4) Execute all physical components with the final setpoints.
-        results = self._step_components(ctx, setpoints)
+        # 4) Single-pass simulation: step external data once, then physical components once.
+        step_ctx = dict(ctx)
+        external_results = self._step_external_components(step_ctx)
+        self._inject_external_context(step_ctx, external_results)
+        results = self._step_components(step_ctx, setpoints)
 
         # 5) Second attack surface: attacker can perturb component outputs.
         results = (
-            self.attacker.attack_results(results, self.components, ctx)
+            self.attacker.attack_results(results, self.components, step_ctx)
             if self.attacker
             else results
         )
@@ -73,8 +80,9 @@ class MicrogridSystem:
         # 6) Stabilize outputs into physically consistent energy accounting metrics.
         out = self._stabilize(results, routing)
 
-        # 7) Build post-step observation from current component states.
-        obs = self.build_observation_from_system(ctx)
+        # 7) Build post-step observation from the same outputs (no extra stepping).
+        obs = self._build_observation_from_outputs(results, external_results)
+        self._last_observation = obs
 
         # 8) Third attack surface: attacker can perturb observation.
         obs = self.attacker.attack_observation(obs) if self.attacker else obs
@@ -108,13 +116,37 @@ class MicrogridSystem:
         """
         results = {}
         for name, comp in self.components.items():
-            # EMS is a controller, not a physical power-producing component.
-            if comp.type == "ems":
+            # EMS and external-data components are not dispatched physical assets.
+            if comp.type in {"ems", "external"}:
                 continue
             raw_setpoints = setpoints.get(name, {}) if isinstance(setpoints, Mapping) else {}
             comp_setpoints = self._normalize_component_setpoints(comp, raw_setpoints)
             results[name] = comp.step(ctx, comp_setpoints)
         return results
+
+    def _step_external_components(self, ctx: dict) -> dict[str, dict]:
+        external_results: dict[str, dict] = {}
+        for name, comp in self.components.items():
+            if comp.type != "external":
+                continue
+            result = comp.step(ctx, {})
+            external_results[name] = result if isinstance(result, Mapping) else {}
+        return external_results
+
+    def _inject_external_context(self, ctx: dict, external_results: dict[str, dict]) -> None:
+        weather_ctx: dict[str, Any] = {}
+        price_ctx: dict[str, Any] = {}
+        for data in external_results.values():
+            if not isinstance(data, Mapping):
+                continue
+            if any(k in data for k in ("temperature", "cloud_cover", "wind_speed")):
+                weather_ctx.update(data)
+            if "price" in data:
+                price_ctx.update(data)
+        if weather_ctx:
+            ctx["weather"] = weather_ctx
+        if price_ctx:
+            ctx["price"] = price_ctx
 
     def _normalize_component_setpoints(self, comp: Any, raw_setpoints: Any) -> dict[str, float]:
         """Normalize sampled/attacked setpoints into the dict schema expected by components."""
@@ -141,21 +173,36 @@ class MicrogridSystem:
         return {}
 
     def build_observation_from_system(self, ctx: dict) -> dict[str, Any]:
-        """
-        Build observation dictionary from all system components.
+        """Build and cache an initial observation with one coherent simulation pass."""
+        init_ctx = dict(ctx)
+        external_results = self._step_external_components(init_ctx)
+        self._inject_external_context(init_ctx, external_results)
+        results = self._step_components(init_ctx, {})
+        obs = self._build_observation_from_outputs(results, external_results)
+        self._last_observation = obs
+        return obs
 
-        Args:
-            ctx: Context dictionary
-
-        Returns:
-            Dictionary containing power and type for each component, plus SOC for storage
-        """
-        obs = {}
+    def _build_observation_from_outputs(
+        self, results: dict[str, dict], external_results: dict[str, dict]
+    ) -> dict[str, Any]:
+        obs: dict[str, Any] = {}
         for name, comp in self.components.items():
             if comp.type == "ems":
                 continue
-            result = comp.step(ctx, {})
-            obs[name] = {"power": result.get("power", 0), "type": comp.type}
+            if comp.type == "external":
+                data = external_results.get(name, {})
+                obs[name] = {
+                    "power": 0.0,
+                    "type": comp.type,
+                    **(dict(data) if isinstance(data, Mapping) else {}),
+                }
+                continue
+
+            result = results.get(name, {})
+            obs[name] = {
+                "power": float(result.get("power", 0.0)) if isinstance(result, Mapping) else 0.0,
+                "type": comp.type,
+            }
             if comp.type == "storage":
                 obs[name]["soc"] = comp.soc
                 obs[name]["max_charge_kw"] = float(getattr(comp, "max_charge_kw", 0.0))
