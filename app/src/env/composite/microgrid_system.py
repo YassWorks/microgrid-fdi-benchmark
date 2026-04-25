@@ -38,8 +38,6 @@ class MicrogridSystem:
         """Execute one simulation step with the given action."""
         # 1. EMS decision (assumes caller does ems.decide(obs) and passes in the action here)
         routing, setpoints = action.get("routing", {}), action.get("setpoints", {})
-        if not routing or not setpoints:
-            raise ValueError("Action must include 'routing' and 'setpoints' keys")
 
         # 2. first attack surface: attack on EMS decision
         routing, setpoints = (
@@ -103,7 +101,7 @@ class MicrogridSystem:
         obs = {}
         for name, comp in self.components.items():
             result = comp.step(ctx, {})
-            obs[name] = {"power": result["power"], "type": comp.type}
+            obs[name] = {"power": result.get("power", 0), "type": comp.type}
             if comp.type == "storage":
                 obs[name]["soc"] = comp.soc
         return obs
