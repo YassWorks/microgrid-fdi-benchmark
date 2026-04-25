@@ -1,5 +1,3 @@
-from pprint import pprint
-
 from app.src.env.components.ems.base import BaseEMSComponent
 
 
