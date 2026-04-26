@@ -1,5 +1,5 @@
 import importlib
-from app.src.config.component_registery import COMPONENT_REGISTRY
+from app.src.config.component_registry import COMPONENT_REGISTRY
 
 
 def _import_from_path(class_path: str):
