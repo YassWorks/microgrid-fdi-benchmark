@@ -43,38 +43,23 @@ class MicrogridEnv(gym.Env):
 
         self.time = 0
         self.np_random = np.random.default_rng()
-        
-        ctx = {"time": self.time, "rng": self.np_random}
+
+        ctx = self._build_step_context()
         self.system.reset(ctx)
+        
         out = self.system.build_observation_from_system(ctx)
 
         return self.build_observation(out), {}
 
     def step(self, action):
         self.time += 1
-        ctx = {"time": self.time, "rng": self.np_random}
+        ctx = self._build_step_context()
 
         out = self.system.step(ctx, action)
 
         reward = out.get("reward", 0.0)
-
         truncated = self.time >= self.episode_horizon
-        termination_penalty = 0.0
-
-        terminated = False
-        if out["needed_import_kwh"] > self.max_import_kw:
-            termination_penalty = (
-                abs(out["needed_import_kwh"] - self.max_import_kw) * 10.0
-            )
-            terminated = True
-        elif out["excess_export_kwh"] > self.max_export_kw:
-            termination_penalty = (
-                abs(out["excess_export_kwh"] - self.max_export_kw) * 10.0
-            )
-            terminated = True
-        elif self.balance + out["grid_balance_delta"] < 0:
-            termination_penalty = abs(self.balance + out["grid_balance_delta"]) * 10.0
-            terminated = True
+        terminated, termination_penalty = self._termination_from_limits(out)
 
         self.balance += out["grid_balance_delta"]
         reward -= termination_penalty
@@ -84,23 +69,13 @@ class MicrogridEnv(gym.Env):
         return self.build_observation(out), reward, terminated, truncated, out
 
     def _build_action_space(self) -> spaces.Dict:
-        generation = [
-            n for n, c in self.system.components.items() if c.type == "generation"
-        ]
-        generation.append("grid")
+        generation = self._component_names("generation")
+        storage = self._component_names("storage")
+        load_sinks = self._component_names("load")
 
-        load_sinks = [n for n, c in self.system.components.items() if c.type == "load"]
-
-        battery_sinks = [
-            f"{n}_charge"
-            for n, c in self.system.components.items()
-            if c.type == "storage"
-        ]
-        battery_sources = [
-            f"{n}_discharge"
-            for n, c in self.system.components.items()
-            if c.type == "storage"
-        ]
+        generation_sources = generation + ["grid"]
+        battery_sinks = [f"{n}_charge" for n in storage]
+        battery_sources = [f"{n}_discharge" for n in storage]
 
         all_sinks = load_sinks + battery_sinks + battery_sources + ["grid"]
 
@@ -111,14 +86,13 @@ class MicrogridEnv(gym.Env):
                     for sk in all_sinks
                 }
             )
-            for src in generation
+            for src in generation_sources
         }
 
         setpoints = spaces.Dict(
             {
                 n: spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32)
                 for n in generation
-                if n != "grid"
             }
         )
 
@@ -134,19 +108,35 @@ class MicrogridEnv(gym.Env):
             "max_export_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
         }
         for name, comp in self.system.components.items():
-            obs_dict[name] = spaces.Dict(
-                {
-                    "power": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
-                }
-            )
+            obs_dict[name] = spaces.Dict({"power": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32)})
             if comp.type == "storage":
                 obs_dict[name]["soc"] = spaces.Box(0, 1, shape=(1,), dtype=np.float32)
         return spaces.Dict(obs_dict)
 
     def build_observation(self, out):
         obs = out.get("observation", {})
-        obs["time"] = np.array([self.time], dtype=np.float32)
-        obs["balance"] = np.array([self.balance], dtype=np.float32)
-        obs["max_import_kw"] = np.array([self.max_import_kw], dtype=np.float32)
-        obs["max_export_kw"] = np.array([self.max_export_kw], dtype=np.float32)
+        obs.update(
+            {
+                "time": np.array([self.time], dtype=np.float32),
+                "balance": np.array([self.balance], dtype=np.float32),
+                "max_import_kw": np.array([self.max_import_kw], dtype=np.float32),
+                "max_export_kw": np.array([self.max_export_kw], dtype=np.float32),
+            }
+        )
         return obs
+
+    def _component_names(self, comp_type: str) -> list[str]:
+        return [n for n, c in self.system.components.items() if c.type == comp_type]
+
+    def _build_step_context(self) -> dict:
+        return {"time": self.time, "rng": self.np_random}
+
+    def _termination_from_limits(self, out: dict) -> tuple[bool, float]:
+        if out["needed_import_kwh"] > self.max_import_kw:
+            return True, abs(out["needed_import_kwh"] - self.max_import_kw) * 10.0
+        if out["excess_export_kwh"] > self.max_export_kw:
+            return True, abs(out["excess_export_kwh"] - self.max_export_kw) * 10.0
+        projected_balance = self.balance + out["grid_balance_delta"]
+        if projected_balance < 0:
+            return True, abs(projected_balance) * 10.0
+        return False, 0.0
