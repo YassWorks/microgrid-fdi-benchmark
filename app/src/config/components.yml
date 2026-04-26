@@ -19,6 +19,7 @@ components:
     config:
       capacity_kwh: 100
       init_soc: 0.5
+      max_charge_kw: 20
       max_discharge_kw: 20
       full_soc_threshold: 0.999
       min_discharge_soc: 0.2
