@@ -3,6 +3,8 @@ from app.src.env.components.external.base import BasePriceDataComponent
 
 
 class PriceData(BasePriceDataComponent):
+    observation_spec = {"power": (0, 1e4), "price": (0, 1e3)}
+
     def __init__(self, name: str, config=None):
         super().__init__(name, config)
 

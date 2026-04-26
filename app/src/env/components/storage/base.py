@@ -3,6 +3,15 @@ from app.src.env.components.base import BaseComponent
 
 
 class BaseESSComponent(BaseComponent, ABC):
+    observation_spec = {
+        "power": (-1e4, 1e4),
+        "soc": (0, 1),
+        "max_charge_kw": (0, 1e4),
+        "max_discharge_kw": (0, 1e4),
+        "full_soc_threshold": (0, 1),
+        "min_discharge_soc": (0, 1),
+    }
+
     def __init__(
         self,
         name: str,

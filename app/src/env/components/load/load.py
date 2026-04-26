@@ -1,10 +1,10 @@
 import numpy as np
-from app.src.env.components.base import BaseComponent
+from app.src.env.components.load.base import BaseLoadComponent
 
 
-class LoadComponent(BaseComponent):
+class LoadComponent(BaseLoadComponent):
     def __init__(self, name: str, config=None):
-        super().__init__(name, type="load", config=config)
+        super().__init__(name, config=config)
 
     def step(self, ctx: dict, setpoints: dict) -> dict:
         time = ctx.get("time", 0)
