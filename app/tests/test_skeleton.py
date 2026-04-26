@@ -1,7 +1,7 @@
 import json
 import numpy as np
 
-from app.src.config.component_registery import load_config
+from app.src.config.component_registry import load_config
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.microgrid import MicrogridEnv
 from app.src.utils.component_factory import build_components
