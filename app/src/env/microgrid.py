@@ -46,6 +46,7 @@ class MicrogridEnv(gym.Env):
 
         ctx = self._build_step_context()
         self.system.reset(ctx)
+        
         out = self.system.build_observation_from_system(ctx)
 
         return self.build_observation(out), {}

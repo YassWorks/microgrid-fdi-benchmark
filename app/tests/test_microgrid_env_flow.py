@@ -1,18 +1,20 @@
+import pytest
+
 from app.src.config.component_registery import load_config
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.microgrid import MicrogridEnv
 from app.src.utils.component_factory import build_components
 
 
-def _build_env() -> MicrogridEnv:
+@pytest.fixture
+def env() -> MicrogridEnv:
     conf = load_config()
     comps = build_components(conf)
     system = MicrogridSystem(components=comps, penalties={})
     return MicrogridEnv(system=system)
 
 
-def test_step_has_expected_contract_keys():
-    env = _build_env()
+def test_step_has_expected_contract_keys(env):
     env.reset()
 
     obs, reward, terminated, truncated, info = env.step({})
@@ -41,8 +43,7 @@ def test_step_has_expected_contract_keys():
     assert "battery_1" in obs
 
 
-def test_observation_consistent_with_step_info():
-    env = _build_env()
+def test_observation_consistent_with_step_info(env):
     env.reset()
 
     obs, _, _, _, info = env.step({})
@@ -54,8 +55,7 @@ def test_observation_consistent_with_step_info():
     assert observed_load == info["load_demand"]
 
 
-def test_battery_observation_contains_control_limits():
-    env = _build_env()
+def test_battery_observation_contains_control_limits(env):
     env.reset()
     obs, _, _, _, _ = env.step({})
 
