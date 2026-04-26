@@ -66,7 +66,8 @@ class MicrogridSystem:
         )
 
         # Stabilize turns raw outputs into accounting metrics used by env/reward.
-        out = self._stabilize(results, routing)
+        price = self._extract_price(external_results)
+        out = self._stabilize(results, routing, price)
         obs = self._build_observation_from_outputs(results, external_results)
         self._last_observation = obs
 
@@ -258,11 +259,12 @@ class MicrogridSystem:
             total += max(0.0, self._to_float(results.get(name, {}).get(field, 0.0)))
         return total
 
-    def _stabilize(self, results: dict, routing: dict) -> dict[str, Any]:
+    def _stabilize(
+        self, results: dict, routing: dict, price: float = 0.0
+    ) -> dict[str, Any]:
         """
         Ensure physical consistency by balancing generation and demand.
-        Current stabilizer is aggregate-level accounting.
-        Routing is passed through for upcoming routing-constrained dispatch work.
+        Tracks financial flows using the provided energy price ($/kWh).
         """
         generation = self._sum_by_type(results, "generation")
         load_demand = self._sum_by_type(results, "load")
@@ -277,6 +279,9 @@ class MicrogridSystem:
         unmet_load = max(0.0, requested - offered)
         needed_import = unmet_load
         excess_export = curtailed
+
+        import_cost = needed_import * price
+        export_revenue = excess_export * price
 
         curtailment_rate = float(
             self.penalties.get(
@@ -300,10 +305,18 @@ class MicrogridSystem:
             "unmet_load_kwh": unmet_load,
             "needed_import_kwh": needed_import,
             "excess_export_kwh": excess_export,
-            "grid_balance_delta": excess_export - needed_import,
+            "import_cost": import_cost,
+            "export_revenue": export_revenue,
+            "grid_financial_delta": export_revenue - import_cost,
             "curtailment_penalty": curtailment_penalty,
             "load_shedding_penalty": load_shedding_penalty,
         }
+
+    def _extract_price(self, external_results: dict[str, dict]) -> float:
+        for data in external_results.values():
+            if isinstance(data, Mapping) and "price" in data:
+                return float(data["price"])
+        return 0.0
 
     def _to_float(self, value: Any) -> float:
         """Normalizes numpy scalars / native numbers into float safely."""
