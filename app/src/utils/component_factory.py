@@ -1,6 +1,5 @@
 import importlib
-import numpy as np
-from app.src.config.component_registery import COMPONENT_REGISTRY
+from app.src.config.component_registry import COMPONENT_REGISTRY
 
 
 def _import_from_path(class_path: str):
@@ -9,9 +8,8 @@ def _import_from_path(class_path: str):
     return getattr(module, class_name)
 
 
-def build_components_and_action(config: dict) -> tuple[dict, dict]:
+def build_components(config: dict) -> dict:
     components = {}
-    action = {}
 
     for name, spec in config.get("components", {}).items():
         class_path = spec.get("class_path")
@@ -32,9 +30,4 @@ def build_components_and_action(config: dict) -> tuple[dict, dict]:
 
         components[name] = cls(name, spec.get("config", {}))
 
-        if spec.get("controllable"):
-            value = spec.get("action", 0.0)
-            values = value if isinstance(value, list) else [value]
-            action[name] = np.array(values, dtype=np.float32)
-
-    return components, action
+    return components

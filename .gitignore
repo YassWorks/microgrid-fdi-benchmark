@@ -1,5 +1,6 @@
 .env
 .venv/
+.wvenv/
 __pycache__/
 *.pyc
 *.pyo
@@ -10,3 +11,4 @@ __pycache__/
 .pytest_cache/
 .cache/
 references/
+Plan.txt

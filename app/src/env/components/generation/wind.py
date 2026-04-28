@@ -1,24 +1,23 @@
 import numpy as np
 from app.src.env.components.generation.base import BaseWindGenerationComponent
+from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class WindProduction(BaseWindGenerationComponent):
-    def __init__(self, name="wind", config=None):
+    def __init__(self, name: str, config=None):
         super().__init__(name, config)
-        self.wind_speed = self.config.get("wind_speed", 5.0)
 
-    def step(self, ctx: dict) -> dict:
-        """Injectable step interface for MicrogridSystem."""
-        if not self.on:
-            return {"power": 0.0, "source": self.name, "clean": True}
+    @monitor_component_step("wind")
+    def step(self, ctx: dict, setpoints: dict) -> dict:
+        weather = ctx.get("weather", {})
+        wind_speed = weather.get("wind_speed", 8.0)
 
-        wind_speed = ctx.get("wind_speed", self.wind_speed)
+        base_power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
 
-        # Wind production cubic relationship with speed
-        power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
+        intensity = setpoints.get("generation_intensity", 1.0)
+        intensity = float(np.clip(intensity, 0.0, 1.0))
+        power = base_power * intensity
 
-        return {
-            "power": power,
-            "source": self.name,
-            "clean": True,
-        }
+        Monitoring.record_generation(self.name, power)
+
+        return {"power": power}

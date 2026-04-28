@@ -1,9 +1,16 @@
-from abc import ABC, abstractmethod
+from abc import ABC
 from app.src.env.components.base import BaseComponent
 
 
 class BaseESSComponent(BaseComponent, ABC):
-    """Base class for energy storage components. Implement step(ctx) for charge/discharge."""
+    observation_spec = {
+        "power": (-1e4, 1e4),
+        "soc": (0, 1),
+        "max_charge_kw": (0, 1e4),
+        "max_discharge_kw": (0, 1e4),
+        "full_soc_threshold": (0, 1),
+        "min_discharge_soc": (0, 1),
+    }
 
     def __init__(
         self,
@@ -35,26 +42,9 @@ class BaseESSComponent(BaseComponent, ABC):
         self.max_charge_kw = float(max_charge_kw)
         self.max_discharge_kw = float(max_discharge_kw)
 
-    @abstractmethod
-    def charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        raise NotImplementedError
-
-    @abstractmethod
-    def discharge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        raise NotImplementedError
-
     @property
     def soc_kwh(self) -> float:
         return self.soc * self.capacity_kwh
 
     def _clamp_soc(self) -> None:
         self.soc = min(max(self.soc, 0.0), 1.0)
-
-    @staticmethod
-    def _validate_timestep(dt_hours: float) -> None:
-        if dt_hours <= 0:
-            raise ValueError("dt_hours must be > 0")
-
-    @staticmethod
-    def _clamp_positive(value: float, upper: float) -> float:
-        return min(max(float(value), 0.0), upper)

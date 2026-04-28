@@ -1,19 +1,36 @@
 from app.src.env.components.storage.base import BaseESSComponent
+from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class Battery(BaseESSComponent):
-    """Battery model with explicit charge/discharge commands in kW."""
-
     def __init__(self, name: str, config=None):
         super().__init__(name=name, config=config)
 
-    def charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        """
-        Try to charge the battery and return the actual accepted charge power in kW.
-        """
-        self._validate_timestep(dt_hours)
+    def reset(self, ctx: dict) -> None:
+        init_soc = self.config.get("init_soc", 0.5)
+        self.soc = float(init_soc)
 
-        requested_kw = self._clamp_positive(requested_kw, self.max_charge_kw)
+    @monitor_component_step("battery")
+    def step(self, ctx: dict, setpoints: dict) -> dict:
+        charge_kw = setpoints.get("charge_power", 0.0)
+        discharge_kw = setpoints.get("discharge_power", 0.0)
+
+        dt_hours = ctx.get("dt_hours", 1.0)
+
+        actual_charge = self.apply_charge(charge_kw, dt_hours)
+        actual_discharge = self.apply_discharge(discharge_kw, dt_hours)
+
+        Monitoring.record_battery_soc(self.name, self.soc)
+
+        return {
+            "power": actual_discharge - actual_charge,
+            "charge_power": actual_charge,
+            "discharge_power": actual_discharge,
+            "soc": self.soc,
+        }
+
+    def apply_charge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
+        requested_kw = min(max(float(requested_kw), 0.0), self.max_charge_kw)
         if requested_kw == 0:
             return 0.0
 
@@ -31,13 +48,8 @@ class Battery(BaseESSComponent):
 
         return actual_input_kwh / dt_hours
 
-    def discharge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
-        """
-        Try to discharge the battery and return the actual delivered power in kW.
-        """
-        self._validate_timestep(dt_hours)
-
-        requested_kw = self._clamp_positive(requested_kw, self.max_discharge_kw)
+    def apply_discharge(self, requested_kw: float, dt_hours: float = 1.0) -> float:
+        requested_kw = min(max(float(requested_kw), 0.0), self.max_discharge_kw)
         if requested_kw == 0:
             return 0.0
 
@@ -54,26 +66,3 @@ class Battery(BaseESSComponent):
         self._clamp_soc()
 
         return actual_output_kwh / dt_hours
-
-    def step(self, ctx: dict) -> dict:
-        """Injectable step interface for MicrogridSystem."""
-        action = ctx.get("action", {}).get(self.name, 0.0)
-
-        # Positive action = discharge, negative action = charge
-        power = 0.0
-        if action > 0:
-            power = self.discharge(action)
-        elif action < 0:
-            power = -self.charge(-action)
-
-        return {
-            "power": power,
-            "source": self.name,
-            "soc": self.soc,
-            "capacity_kwh": self.capacity_kwh,
-        }
-
-    def reset(self, ctx: dict):
-        """Reset battery state."""
-        init_soc = self.config.get("init_soc", 0.5)
-        self.soc = float(init_soc)
