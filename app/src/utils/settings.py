@@ -11,10 +11,10 @@ class Settings(BaseSettings):
 
     app_env: str = os.getenv("ENV", "development").lower()
 
-    prefix: str = "/app/.cache/"
+    _prefix: str = "/app/.cache"
 
     default_paths: dict[str, str] = {
-        "logs": str(Path(f"{prefix}/logs").expanduser()),
+        "logs": f"{_prefix}/logs",
     }
 
     @property

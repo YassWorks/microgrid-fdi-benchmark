@@ -4,6 +4,7 @@ from gymnasium import spaces
 
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.utils.logger import get_logger
+from app.src.utils.monitoring import Monitoring
 
 logger = get_logger(__name__)
 
@@ -46,6 +47,9 @@ class MicrogridEnv(gym.Env):
         self.time = 0
         self.balance = self.initial_balance
 
+        Monitoring.record_episode_reset()
+        Monitoring.balance.set(self.balance)
+
         ctx = self._build_step_context()
         self.system.reset(ctx)
 
@@ -56,7 +60,8 @@ class MicrogridEnv(gym.Env):
         self.time += 1
         ctx = self._build_step_context()
 
-        out = self.system.step(ctx, action)
+        with Monitoring.time_step():
+            out = self.system.step(ctx, action)
 
         reward = out.get("reward", 0.0)
         truncated = self.time >= self.episode_horizon
@@ -64,6 +69,23 @@ class MicrogridEnv(gym.Env):
 
         self.balance += out["grid_financial_delta"]
         reward -= termination_penalty
+
+        Monitoring.record_step(
+            reward=reward,
+            balance=self.balance,
+            grid_financial_delta=out["grid_financial_delta"],
+            curtailment_penalty=out.get("curtailment_penalty", 0.0),
+            load_shedding_penalty=out.get("load_shedding_penalty", 0.0),
+            needed_import_kwh=out.get("needed_import_kwh", 0.0),
+            excess_export_kwh=out.get("excess_export_kwh", 0.0),
+            curtailed_kwh=out.get("curtailed_kwh", 0.0),
+            unmet_load_kwh=out.get("unmet_load_kwh", 0.0),
+        )
+
+        if terminated:
+            Monitoring.record_episode_termination("limit_breach")
+        if truncated:
+            Monitoring.record_episode_termination("horizon_reached")
 
         logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
 

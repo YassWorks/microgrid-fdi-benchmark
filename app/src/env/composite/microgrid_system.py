@@ -4,6 +4,7 @@ from typing import Any
 from app.src.attacks.base import BaseAttacker
 from app.src.env.evaluation.reward import compute_reward
 from app.src.utils.logger import get_logger
+from app.src.utils.monitoring import Monitoring
 
 
 logger = get_logger(__name__)
@@ -64,14 +65,19 @@ class MicrogridSystem:
             if self.attacker
             else results
         )
+        if self.attacker:
+            Monitoring.record_attack("results")
 
         # Stabilize turns raw outputs into accounting metrics used by env/reward.
         price = self._extract_price(external_results)
+        Monitoring.record_price(price)
         out = self._stabilize(results, routing, price)
         obs = self._build_observation_from_outputs(results, external_results)
         self._last_observation = obs
 
         obs = self.attacker.attack_observation(obs) if self.attacker else obs
+        if self.attacker:
+            Monitoring.record_attack("observation")
 
         out["observation"] = obs
         out["reward"] = compute_reward(out)
@@ -100,6 +106,7 @@ class MicrogridSystem:
             attacked_action = self.attacker.attack_action(
                 ctx, {"routing": routing, "setpoints": setpoints}
             )
+            Monitoring.record_attack("action")
             routing, setpoints = self._extract_action_fields(attacked_action)
         return routing, setpoints
 

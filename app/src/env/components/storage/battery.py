@@ -1,4 +1,5 @@
 from app.src.env.components.storage.base import BaseESSComponent
+from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class Battery(BaseESSComponent):
@@ -9,6 +10,7 @@ class Battery(BaseESSComponent):
         init_soc = self.config.get("init_soc", 0.5)
         self.soc = float(init_soc)
 
+    @monitor_component_step("battery")
     def step(self, ctx: dict, setpoints: dict) -> dict:
         charge_kw = setpoints.get("charge_power", 0.0)
         discharge_kw = setpoints.get("discharge_power", 0.0)
@@ -17,6 +19,8 @@ class Battery(BaseESSComponent):
 
         actual_charge = self.apply_charge(charge_kw, dt_hours)
         actual_discharge = self.apply_discharge(discharge_kw, dt_hours)
+
+        Monitoring.record_battery_soc(self.name, self.soc)
 
         return {
             "power": actual_discharge - actual_charge,
