@@ -69,10 +69,10 @@ class SacPolicyAdapter:
         if self._obs_wrapper is None or self._action_wrapper is None:
             raise RuntimeError("Policy adapter must be bound to an environment before prediction.")
 
-        flat_obs = self._obs_wrapper.flatten_observation(observation)
+        flat_obs = self._obs_wrapper.observation(observation)
         action_vector, _ = self.model.predict(flat_obs, deterministic=deterministic)
         action_vector = np.asarray(action_vector, dtype=np.float32).reshape(-1)
-        action_dict = self._action_wrapper.vector_to_action(action_vector)
+        action_dict = self._action_wrapper.action(action_vector)
         return PolicyPrediction(
             action_vector=action_vector,
             action_dict=action_dict,
