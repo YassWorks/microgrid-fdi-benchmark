@@ -142,8 +142,6 @@ class MicrogridEnv(gym.Env):
             "max_export_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
         }
         for name, comp in self.system.components.items():
-            if comp.type == "ems":
-                continue
             spec = comp.observation_spec
             obs_dict[name] = spaces.Dict(
                 {
