@@ -3,3 +3,4 @@ gymnasium==1.2.3
 pydantic-settings==2.13.1
 prometheus-client==0.25.0
 pyyaml==6.0.3
+stable-baselines3==2.8.0

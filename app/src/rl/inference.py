@@ -10,13 +10,15 @@ from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 from app.src.visualization.pygame_dashboard.models import PolicyPredictionSummary
 
-
 DEFAULT_MODEL_BASENAME = "sac_microgrid"
 
 
 def resolve_model_path(model_path: str | Path | None = None) -> Path | None:
     if model_path is None:
-        candidates = [Path(DEFAULT_MODEL_BASENAME), Path(f"{DEFAULT_MODEL_BASENAME}.zip")]
+        candidates = [
+            Path(DEFAULT_MODEL_BASENAME),
+            Path(f"{DEFAULT_MODEL_BASENAME}.zip"),
+        ]
     else:
         requested = Path(model_path)
         candidates = [requested]
@@ -65,9 +67,13 @@ class SacPolicyAdapter:
         self._obs_wrapper = MicrogridObsWrapper(env)
         self._action_wrapper = MicrogridActionWrapper(env)
 
-    def predict(self, observation: dict, deterministic: bool = True) -> PolicyPrediction:
+    def predict(
+        self, observation: dict, deterministic: bool = True
+    ) -> PolicyPrediction:
         if self._obs_wrapper is None or self._action_wrapper is None:
-            raise RuntimeError("Policy adapter must be bound to an environment before prediction.")
+            raise RuntimeError(
+                "Policy adapter must be bound to an environment before prediction."
+            )
 
         flat_obs = self._obs_wrapper.observation(observation)
         action_vector, _ = self.model.predict(flat_obs, deterministic=deterministic)

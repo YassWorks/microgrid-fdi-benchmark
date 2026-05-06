@@ -230,5 +230,7 @@ def monitor_component_step(component_name: str) -> Callable:
             with Monitoring.time_component_step(component_name):
                 result = func(self, ctx, setpoints)
             return result
+
         return wrapper
+
     return decorator

@@ -6,6 +6,7 @@ from app.src.config.component_registry import load_config
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.microgrid import MicrogridEnv
 from app.src.utils.component_factory import build_components
+from app.src.utils.model_saver import save_model
 
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
@@ -43,6 +44,7 @@ model = SAC(
     ent_coef="auto",
 )
 
-model.learn(total_timesteps=200_000)
-model.save("sac_microgrid")
+model.learn(total_timesteps=2)
 
+
+save_model(model)

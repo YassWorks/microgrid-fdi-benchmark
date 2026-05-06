@@ -15,6 +15,7 @@ class Settings(BaseSettings):
 
     default_paths: dict[str, str] = {
         "logs": f"{_prefix}/logs",
+        "models": str(Path(__file__).parent.parent.parent.parent / "models"),
     }
 
     @property

@@ -2,6 +2,7 @@ from gymnasium import spaces
 import numpy as np
 import gymnasium as gym
 
+
 class MicrogridObsWrapper(gym.ObservationWrapper):
     def __init__(self, env):
         super().__init__(env)
