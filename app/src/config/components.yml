@@ -1,3 +1,8 @@
+ems:
+  type: rl
+  config:
+    model_path: models/20260506111810_sac_microgrid.zip
+
 components:
   solar_1:
     type: solar
@@ -30,10 +35,6 @@ components:
 
   weather:
     type: weather
-    config: {}
-
-  ems_1:
-    type: ems
     config: {}
 
 grid:
