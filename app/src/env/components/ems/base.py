@@ -1,9 +1,6 @@
-from app.src.env.components.base import BaseComponent
+from abc import ABC, abstractmethod
 
 
-class BaseEMSComponent(BaseComponent):
-    def __init__(self, name: str, config=None):
-        super().__init__(name, type="ems", config=config)
-
-    def decide(self, observation: dict) -> dict:
-        raise NotImplementedError
+class BaseEMS(ABC):
+    @abstractmethod
+    def decide(self, observation: dict) -> dict: ...
