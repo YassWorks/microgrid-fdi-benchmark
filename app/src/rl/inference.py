@@ -3,32 +3,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from stable_baselines3 import SAC
 
 import numpy as np
 
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
-from app.src.visualization.pygame_dashboard.models import PolicyPredictionSummary
-
-DEFAULT_MODEL_BASENAME = "sac_microgrid"
 
 
-def resolve_model_path(model_path: str | Path | None = None) -> Path | None:
-    if model_path is None:
-        candidates = [
-            Path(DEFAULT_MODEL_BASENAME),
-            Path(f"{DEFAULT_MODEL_BASENAME}.zip"),
-        ]
-    else:
-        requested = Path(model_path)
-        candidates = [requested]
-        if requested.suffix != ".zip":
-            candidates.append(requested.with_suffix(".zip"))
-
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    return None
+@dataclass(slots=True)
+class PolicyPredictionSummary:
+    source_label: str = "EMS"
+    model_name: str | None = None
+    generation_targets: tuple[tuple[str, float], ...] = ()
+    storage_targets: tuple[tuple[str, float], ...] = ()
+    routing_targets: tuple[str, ...] = ()
+    note: str = ""
 
 
 @dataclass(slots=True)
@@ -39,29 +29,21 @@ class PolicyPrediction:
 
 
 class SacPolicyAdapter:
+    """Adapter to use a stable-baselines3 SAC model for inference in the microgrid environment."""
+
     def __init__(self, model: Any, model_path: Path):
         self.model = model
-        self.model_path = model_path
         self.model_name = model_path.stem
         self._obs_wrapper: MicrogridObsWrapper | None = None
         self._action_wrapper: MicrogridActionWrapper | None = None
 
     @classmethod
-    def load(cls, model_path: str | Path | None = None) -> "SacPolicyAdapter":
-        resolved_path = resolve_model_path(model_path)
-        if resolved_path is None:
-            requested = str(model_path or DEFAULT_MODEL_BASENAME)
-            raise FileNotFoundError(f"Could not find SAC model at '{requested}'.")
-
-        try:
-            from stable_baselines3 import SAC
-        except ImportError as exc:
-            raise ImportError(
-                "stable-baselines3 is required for model mode. Install it in your Python environment."
-            ) from exc
-
-        model = SAC.load(str(resolved_path))
-        return cls(model=model, model_path=resolved_path)
+    def load(cls, model_path: str | Path) -> "SacPolicyAdapter":
+        path = Path(model_path)
+        if not path.exists():
+            raise FileNotFoundError(f"Model file not found: {path}")
+        model = SAC.load(str(path))
+        return cls(model=model, model_path=path)
 
     def bind_env(self, env) -> None:
         self._obs_wrapper = MicrogridObsWrapper(env)
