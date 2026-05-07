@@ -1,5 +1,5 @@
 from stable_baselines3 import SAC
-from stable_baselines3.common.vec_env import DummyVecEnv
+from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from stable_baselines3.common.env_checker import check_env
 
 from app.src.config.component_registry import load_config
@@ -31,6 +31,14 @@ env = DummyVecEnv([make_env])
 
 check_env(env.envs[0])
 
+# Normalize observations and rewards for stable training
+env = VecNormalize(
+    env,
+    norm_obs=True,
+    norm_reward=True,
+    clip_obs=10.0,
+)
+
 model = SAC(
     "MlpPolicy",
     env,
@@ -42,9 +50,11 @@ model = SAC(
     gamma=0.99,
     tau=0.005,
     ent_coef="auto",
+    tensorboard_log="./tensorboard/"
 )
 
-model.learn(total_timesteps=2)
+model.learn(total_timesteps=10000, progress_bar=True)
 
 
 save_model(model)
+env.save("models/vecnormalize.pkl")

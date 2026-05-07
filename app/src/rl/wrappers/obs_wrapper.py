@@ -30,7 +30,7 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
     def _compute_dim(self, space):
         """
-        Recursively compute flattened observation dimension.
+            Recursively compute flattened observation dimension.
         """
 
         if isinstance(space, spaces.Box):
@@ -39,8 +39,7 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
         if isinstance(space, spaces.Dict):
             dim = 0
 
-            # IMPORTANT:
-            # deterministic ordering
+            # IMPORTANT: deterministic ordering
             for key in sorted(space.spaces.keys()):
                 dim += self._compute_dim(
                     space.spaces[key]
@@ -48,20 +47,17 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
             return dim
 
-        raise TypeError(
-            f"Unsupported space type: {type(space)}"
-        )
+        raise TypeError(f"Unsupported space type: {type(space)}")
 
     def observation(self, obs):
         """
-        Flatten nested observation dict into vector.
+            Flatten nested observation dict into vector.
         """
 
         flat_obs = []
 
         def flatten(x):
             if isinstance(x, dict):
-
                 # IMPORTANT: deterministic ordering config
                 for key in sorted(x.keys()):
                     flatten(x[key])
