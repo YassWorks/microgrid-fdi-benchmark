@@ -84,6 +84,11 @@ def build_ems(config: dict):
     component_types = build_component_types(config)
 
     if ems_type == "rl":
-        return cls(model_path=ems_config.get("model_path"))
+        return cls(
+            model_path=ems_config.get("model_path"), 
+            vec_normalize_path=ems_config.get("vec_normalize_path"),
+            env_training=ems_config.get("env_training", False),
+            norm_reward=ems_config.get("norm_reward", False)
+        )
 
     return cls(component_types=component_types)
