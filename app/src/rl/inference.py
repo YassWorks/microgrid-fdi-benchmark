@@ -12,6 +12,10 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 
+from app.src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
 
 @dataclass(slots=True)
 class PolicyPredictionSummary:
@@ -46,6 +50,7 @@ class SacPolicyAdapter:
         if not path.exists():
             raise FileNotFoundError(f"Model file not found: {path}")
         model = SAC.load(str(path))
+        logger.info(f"Loaded SAC model from {path}")
         return cls(model=model, model_path=path)
 
     def bind_env(

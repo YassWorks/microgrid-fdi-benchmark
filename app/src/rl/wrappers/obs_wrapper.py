@@ -36,8 +36,6 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
         if isinstance(space, spaces.Dict):
             dim = 0
-
-            # IMPORTANT: deterministic ordering
             for key in sorted(space.spaces.keys()):
                 dim += self._compute_dim(space.spaces[key])
 
@@ -54,7 +52,6 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
         def flatten(x):
             if isinstance(x, dict):
-                # IMPORTANT: deterministic ordering config
                 for key in sorted(x.keys()):
                     flatten(x[key])
 

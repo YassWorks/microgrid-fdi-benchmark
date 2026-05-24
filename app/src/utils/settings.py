@@ -11,11 +11,13 @@ class Settings(BaseSettings):
 
     app_env: str = os.getenv("ENV", "development").lower()
 
-    _prefix: str = "/app/.cache"
+    cache_dir: str = ".cache"
+    models_dir: str = "models"
 
     default_paths: dict[str, str] = {
-        "logs": f"{_prefix}/logs",
-        "models": str(Path(__file__).parent.parent.parent.parent / "models"),
+        "logs": f"{cache_dir}/logs",
+        "models": f"{models_dir}/models",
+        "tensorboard": f"{cache_dir}/tensorboard",
     }
 
     @property

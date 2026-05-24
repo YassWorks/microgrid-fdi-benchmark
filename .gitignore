@@ -12,3 +12,4 @@ __pycache__/
 .cache/
 references/
 Plan.txt
+tensorboard

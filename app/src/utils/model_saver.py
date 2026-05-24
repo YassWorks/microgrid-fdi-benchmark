@@ -16,3 +16,14 @@ def save_model(model):
     )
 
     model.save(file_location)
+
+
+def save_normalizer(env):
+    timestamp = time.strftime("%Y%m%d%H%M%S")
+    models_dir = settings.default_paths["models"]
+    os.makedirs(models_dir, exist_ok=True)
+    file_location = (
+        Path(settings.default_paths["models"]) / f"{timestamp}_vecnormalize.pkl"
+    )
+
+    env.save(file_location)
