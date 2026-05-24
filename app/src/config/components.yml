@@ -2,6 +2,9 @@ ems:
   type: rl
   config:
     model_path: models/20260506111810_sac_microgrid.zip
+    vec_normalize_path: models/vecnormalize.pkl
+    env_training: False
+    norm_reward: False
 
 components:
   solar_1:

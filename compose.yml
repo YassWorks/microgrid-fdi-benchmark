@@ -13,7 +13,8 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - .cache:/app/.cache
+      - ./.cache:/app/.cache
+      - ./models:/app/models
 
   redis:
     image: redis:7-alpine

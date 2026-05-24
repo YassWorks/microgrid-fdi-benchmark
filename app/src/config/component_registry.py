@@ -7,6 +7,8 @@ from app.src.env.components.generation.solar import SolarProduction
 from app.src.env.components.generation.wind import WindProduction
 from app.src.env.components.load.load import LoadComponent
 from app.src.env.components.storage.battery import Battery
+from app.src.env.components.ems.rl_ems import RLEMS
+from app.src.env.components.ems.deterministic_ems import DeterministicEMS
 
 DEFAULT_CONFIG_PATH = Path(__file__).parent / "components.yml"
 
@@ -36,6 +38,6 @@ COMPONENT_TYPE_MAP = {
 }
 
 EMS_REGISTRY = {
-    "deterministic": "app.src.env.components.ems.deterministic_ems.DeterministicEMS",
-    "rl": "app.src.env.components.ems.rl_ems.RLEMS",
+    "deterministic": DeterministicEMS,
+    "rl": RLEMS,
 }

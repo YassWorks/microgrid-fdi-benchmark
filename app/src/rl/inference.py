@@ -3,12 +3,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from stable_baselines3 import SAC
 
 import numpy as np
 
+from stable_baselines3 import SAC
+from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
+
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
+
+from app.src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass(slots=True)
@@ -16,13 +22,13 @@ class PolicyPredictionSummary:
     source_label: str = "EMS"
     model_name: str | None = None
     generation_targets: tuple[tuple[str, float], ...] = ()
-    storage_targets: tuple[tuple[str, float], ...] = ()
     routing_targets: tuple[str, ...] = ()
     note: str = ""
 
 
 @dataclass(slots=True)
 class PolicyPrediction:
+    normalized_observation: np.ndarray
     action_vector: np.ndarray
     action_dict: dict[str, Any]
     summary: PolicyPredictionSummary
@@ -36,6 +42,7 @@ class SacPolicyAdapter:
         self.model_name = model_path.stem
         self._obs_wrapper: MicrogridObsWrapper | None = None
         self._action_wrapper: MicrogridActionWrapper | None = None
+        self._vec_env: VecNormalize | None = None
 
     @classmethod
     def load(cls, model_path: str | Path) -> "SacPolicyAdapter":
@@ -43,11 +50,39 @@ class SacPolicyAdapter:
         if not path.exists():
             raise FileNotFoundError(f"Model file not found: {path}")
         model = SAC.load(str(path))
+        logger.info(f"Loaded SAC model from {path}")
         return cls(model=model, model_path=path)
 
-    def bind_env(self, env) -> None:
-        self._obs_wrapper = MicrogridObsWrapper(env)
-        self._action_wrapper = MicrogridActionWrapper(env)
+    def bind_env(
+        self,
+        env,
+        vec_normalize_path: str | Path,
+        env_training: bool = False,
+        norm_reward: bool = False,
+    ) -> None:
+        """Build the inference pipeline to bind wrappers and normalized vec"""
+
+        action_wrapper = MicrogridActionWrapper(env)
+        obs_wrapper = MicrogridObsWrapper(action_wrapper)
+
+        self._action_wrapper = action_wrapper
+        self._obs_wrapper = obs_wrapper
+
+        vec_env = DummyVecEnv([lambda: obs_wrapper])
+
+        vec_normalize_path = Path(vec_normalize_path)
+
+        if not vec_normalize_path.exists():
+            raise FileNotFoundError(
+                f"VecNormalize file not found: {vec_normalize_path}"
+            )
+
+        vec_env = VecNormalize.load(str(vec_normalize_path), vec_env)
+
+        vec_env.training = env_training
+        vec_env.norm_reward = norm_reward
+
+        self._vec_env = vec_env
 
     def predict(
         self, observation: dict, deterministic: bool = True
@@ -58,10 +93,24 @@ class SacPolicyAdapter:
             )
 
         flat_obs = self._obs_wrapper.observation(observation)
-        action_vector, _ = self.model.predict(flat_obs, deterministic=deterministic)
-        action_vector = np.asarray(action_vector, dtype=np.float32).reshape(-1)
+
+        flat_obs = np.expand_dims(flat_obs, axis=0)
+
+        normalized_obs = self._vec_env.normalize_obs(flat_obs)
+
+        action_vector, _ = self.model.predict(
+            normalized_obs,
+            deterministic=deterministic,
+        )
+
+        action_vector = np.asarray(
+            action_vector,
+            dtype=np.float32,
+        ).reshape(-1)
+
         action_dict = self._action_wrapper.action(action_vector)
         return PolicyPrediction(
+            normalized_observation=normalized_obs,
             action_vector=action_vector,
             action_dict=action_dict,
             summary=self._build_summary(action_dict),
@@ -71,44 +120,34 @@ class SacPolicyAdapter:
         setpoints = action_dict.get("setpoints", {})
         routing = action_dict.get("routing", {})
 
-        generation_targets: list[tuple[str, float]] = []
-        storage_targets: list[tuple[str, float]] = []
-        routing_targets: list[str] = []
+        generation_targets = []
+        routing_targets = []
 
-        for name, data in setpoints.items():
-            if not isinstance(data, dict):
-                continue
-            if "generation_intensity" in data:
-                generation_targets.append(
-                    (name, self._to_float(data["generation_intensity"]))
-                )
-            elif "discharge_power" in data or "charge_power" in data:
-                discharge = self._to_float(data.get("discharge_power", 0.0))
-                charge = self._to_float(data.get("charge_power", 0.0))
-                storage_targets.append((name, discharge - charge))
+        for name, value in setpoints.items():
+            generation_targets.append((name, self._to_float(value)))
+
+        generation_targets.sort(key=lambda item: item[0])
 
         for source, targets in routing.items():
             if not isinstance(targets, dict):
                 continue
-            active = [
-                (sink, self._to_float(weight))
-                for sink, weight in targets.items()
-                if self._to_float(weight) > 0.2
-            ]
+
+            active = []
+
+            for sink, weight in targets.items():
+                weight = self._to_float(weight)
+                if weight > 0.2:
+                    active.append((sink, weight))
             if active:
                 active.sort(key=lambda item: item[1], reverse=True)
                 sink, weight = active[0]
                 routing_targets.append(f"{source} -> {sink} ({weight:.2f})")
 
-        generation_targets.sort(key=lambda item: item[0])
-        storage_targets.sort(key=lambda item: item[0])
-
         return PolicyPredictionSummary(
             source_label="MODEL",
             model_name=self.model_name,
             generation_targets=tuple(generation_targets),
-            storage_targets=tuple(storage_targets),
-            routing_targets=tuple(routing_targets[:4]),
+            routing_targets=tuple(routing_targets[:6]),
             note="Deterministic SAC inference",
         )
 
