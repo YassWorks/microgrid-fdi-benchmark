@@ -5,16 +5,16 @@ from gymnasium import spaces
 
 class MicrogridActionWrapper(gym.ActionWrapper):
     """
-        Converts SAC continuous Box actions into the structured
-        microgrid action dictionary expected by the environment.
+    Converts SAC continuous Box actions into the structured
+    microgrid action dictionary expected by the environment.
 
-        Routing semantics:
-        - Values are independent activation weights in [0,1]
-        - NOT probability distributions
-        - Supports sparse and multi-route activation
+    Routing semantics:
+    - Values are independent activation weights in [0,1]
+    - NOT probability distributions
+    - Supports sparse and multi-route activation
 
-        Setpoints semantics:
-        - Generator activation/intensity in [0,1]
+    Setpoints semantics:
+    - Generator activation/intensity in [0,1]
     """
 
     def __init__(self, env):
@@ -24,13 +24,9 @@ class MicrogridActionWrapper(gym.ActionWrapper):
 
         self.sources = sorted(routing_space.spaces.keys())
 
-        self.sinks = sorted(
-            next(iter(routing_space.spaces.values())).spaces.keys()
-        )
+        self.sinks = sorted(next(iter(routing_space.spaces.values())).spaces.keys())
 
-        self.generators = sorted(
-            env.action_space["setpoints"].spaces.keys()
-        )
+        self.generators = sorted(env.action_space["setpoints"].spaces.keys())
 
         self.n_sources = len(self.sources)
         self.n_sinks = len(self.sinks)
@@ -55,21 +51,21 @@ class MicrogridActionWrapper(gym.ActionWrapper):
     @staticmethod
     def _sigmoid(x):
         """
-            Numerically stable sigmoid.
-            Maps (-inf, +inf) -> (0,1)
+        Numerically stable sigmoid.
+        Maps (-inf, +inf) -> (0,1)
         """
         return 1.0 / (1.0 + np.exp(-x))
 
     def action(self, action):
         """
-            Convert flat SAC action vector into structured action dict.
+        Convert flat SAC action vector into structured action dict.
         """
 
         action = np.asarray(action, dtype=np.float32)
 
         # Split routing and setpoints
         routing_flat = action[: self.routing_dim]
-        setpoints_flat = action[self.routing_dim:]
+        setpoints_flat = action[self.routing_dim :]
 
         # Reshape routing matrix
         routing_matrix = routing_flat.reshape(

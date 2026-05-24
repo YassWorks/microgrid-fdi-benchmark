@@ -48,11 +48,13 @@ class SacPolicyAdapter:
         model = SAC.load(str(path))
         return cls(model=model, model_path=path)
 
-    def bind_env(self, env, 
-                vec_normalize_path: str | Path,
-                env_training: bool = False,
-                norm_reward: bool = False
-        ) -> None:
+    def bind_env(
+        self,
+        env,
+        vec_normalize_path: str | Path,
+        env_training: bool = False,
+        norm_reward: bool = False,
+    ) -> None:
         """Build the inference pipeline to bind wrappers and normalized vec"""
 
         action_wrapper = MicrogridActionWrapper(env)
@@ -77,7 +79,9 @@ class SacPolicyAdapter:
 
         self._vec_env = vec_env
 
-    def predict(self, observation: dict, deterministic: bool = True) -> PolicyPrediction:
+    def predict(
+        self, observation: dict, deterministic: bool = True
+    ) -> PolicyPrediction:
         if self._obs_wrapper is None or self._action_wrapper is None:
             raise RuntimeError(
                 "Policy adapter must be bound to an environment before prediction."
@@ -94,7 +98,10 @@ class SacPolicyAdapter:
             deterministic=deterministic,
         )
 
-        action_vector = np.asarray(action_vector, dtype=np.float32,).reshape(-1)
+        action_vector = np.asarray(
+            action_vector,
+            dtype=np.float32,
+        ).reshape(-1)
 
         action_dict = self._action_wrapper.action(action_vector)
         return PolicyPrediction(
@@ -112,9 +119,7 @@ class SacPolicyAdapter:
         routing_targets = []
 
         for name, value in setpoints.items():
-            generation_targets.append(
-                (name, self._to_float(value))
-            )
+            generation_targets.append((name, self._to_float(value)))
 
         generation_targets.sort(key=lambda item: item[0])
 

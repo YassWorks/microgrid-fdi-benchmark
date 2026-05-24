@@ -1,6 +1,10 @@
 import importlib
 
-from app.src.config.component_registry import COMPONENT_REGISTRY, COMPONENT_TYPE_MAP, EMS_REGISTRY
+from app.src.config.component_registry import (
+    COMPONENT_REGISTRY,
+    COMPONENT_TYPE_MAP,
+    EMS_REGISTRY,
+)
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.microgrid import MicrogridEnv
 
@@ -85,10 +89,10 @@ def build_ems(config: dict):
 
     if ems_type == "rl":
         return cls(
-            model_path=ems_config.get("model_path"), 
+            model_path=ems_config.get("model_path"),
             vec_normalize_path=ems_config.get("vec_normalize_path"),
             env_training=ems_config.get("env_training", False),
-            norm_reward=ems_config.get("norm_reward", False)
+            norm_reward=ems_config.get("norm_reward", False),
         )
 
     return cls(component_types=component_types)

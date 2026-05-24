@@ -50,7 +50,7 @@ model = SAC(
     gamma=0.99,
     tau=0.005,
     ent_coef="auto",
-    tensorboard_log="./tensorboard/"
+    tensorboard_log="./tensorboard/",
 )
 
 model.learn(total_timesteps=10000, progress_bar=True)

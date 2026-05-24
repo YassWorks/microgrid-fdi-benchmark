@@ -5,21 +5,19 @@ from gymnasium import spaces
 
 class MicrogridObsWrapper(gym.ObservationWrapper):
     """
-        Flattens nested Dict observations into a single vector
-        compatible with Stable-Baselines3 SAC.
+    Flattens nested Dict observations into a single vector
+    compatible with Stable-Baselines3 SAC.
 
-        Ensures:
-        - deterministic ordering
-        - scalable flattening
-        - compatibility with dynamic components
+    Ensures:
+    - deterministic ordering
+    - scalable flattening
+    - compatibility with dynamic components
     """
 
     def __init__(self, env):
         super().__init__(env)
 
-        self.obs_dim = self._compute_dim(
-            env.observation_space
-        )
+        self.obs_dim = self._compute_dim(env.observation_space)
 
         self.observation_space = spaces.Box(
             low=-np.inf,
@@ -30,7 +28,7 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
     def _compute_dim(self, space):
         """
-            Recursively compute flattened observation dimension.
+        Recursively compute flattened observation dimension.
         """
 
         if isinstance(space, spaces.Box):
@@ -41,9 +39,7 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
             # IMPORTANT: deterministic ordering
             for key in sorted(space.spaces.keys()):
-                dim += self._compute_dim(
-                    space.spaces[key]
-                )
+                dim += self._compute_dim(space.spaces[key])
 
             return dim
 
@@ -51,7 +47,7 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
     def observation(self, obs):
         """
-            Flatten nested observation dict into vector.
+        Flatten nested observation dict into vector.
         """
 
         flat_obs = []
