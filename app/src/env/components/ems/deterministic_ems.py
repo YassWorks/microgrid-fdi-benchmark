@@ -1,8 +1,11 @@
-from app.src.env.components.ems.base import BaseEMSComponent
+from app.src.env.components.ems.base import BaseEMS
 
 
-class DeterministicEMS(BaseEMSComponent):
+class DeterministicEMS(BaseEMS):
     """Rule-based EMS that computes routing and component setpoints."""
+
+    def __init__(self, component_types: dict[str, str] | None = None):
+        self.component_types = component_types or {}
 
     def decide(self, observation: dict) -> dict:
         """Return EMS decisions from the current environment observation."""
@@ -23,7 +26,7 @@ class DeterministicEMS(BaseEMSComponent):
         for name, data in observation.items():
             if not isinstance(data, dict):
                 continue
-            comp_type = data.get("type")
+            comp_type = self.component_types.get(name)
             power = float(data.get("power", 0.0))
 
             if comp_type == "generation":

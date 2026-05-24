@@ -6,7 +6,6 @@ from app.src.env.evaluation.reward import compute_reward
 from app.src.utils.logger import get_logger
 from app.src.utils.monitoring import Monitoring
 
-
 logger = get_logger(__name__)
 
 
@@ -30,14 +29,6 @@ class MicrogridSystem:
         self.components = components
         self.attacker = attacker
         self.penalties = penalties
-        self.ems = next(
-            (
-                comp
-                for comp in self.components.values()
-                if getattr(comp, "type", "") == "ems"
-            ),
-            None,
-        )
         self._last_observation: dict[str, Any] | None = None
 
     def reset(self, ctx: dict) -> None:
@@ -49,13 +40,12 @@ class MicrogridSystem:
     def step(self, ctx: dict, action: dict) -> dict[str, Any]:
         """
         Execute one simulation step with the given action.
-        We keep the latest observation snapshot so EMS decisions are based on
-        a coherent previous state (not on freshly re-sampled stochastic values).
+        Keeps the latest observation snapshot so consecutive steps
+        are based on a coherent previous state.
         """
         if self._last_observation is None:
             self._last_observation = self.build_observation_from_system(ctx)
-        observation = self._last_observation
-        routing, setpoints = self._resolve_action(ctx, action, observation)
+        routing, setpoints = self._resolve_action(ctx, action)
 
         # Single-pass simulation for consistency:
         # external data -> context injection -> physical component stepping.
@@ -85,29 +75,12 @@ class MicrogridSystem:
         return out
 
     def _resolve_action(
-        self, ctx: dict, action: dict, observation: dict[str, Any]
+        self, ctx: dict, action: dict
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """
-        Merge order:
-        1) EMS default action
-        2) caller-provided manual overrides
-        3) attacker perturbation (if present)
-        """
-        ems_action = self.ems.decide(observation) if self.ems else {}
-        routing, setpoints = self._extract_action_fields(ems_action)
-
-        manual_routing, manual_setpoints = self._extract_action_fields(action)
-        if manual_routing:
-            routing = manual_routing
-        if manual_setpoints:
-            setpoints = manual_setpoints
-
         if self.attacker:
-            attacked_action = self.attacker.attack_action(
-                ctx, {"routing": routing, "setpoints": setpoints}
-            )
+            action = self.attacker.attack_action(ctx, action)
             Monitoring.record_attack("action")
-            routing, setpoints = self._extract_action_fields(attacked_action)
+        routing, setpoints = self._extract_action_fields(action)
         return routing, setpoints
 
     def _simulate_once(
@@ -137,8 +110,7 @@ class MicrogridSystem:
     def _step_components(self, ctx: dict, setpoints: dict) -> dict[str, dict]:
         results = {}
         for name, comp in self.components.items():
-            # EMS/external are controllers/data providers, not dispatched assets.
-            if comp.type in {"ems", "external"}:
+            if comp.type == "external":
                 continue
             raw_setpoints = (
                 setpoints.get(name, {}) if isinstance(setpoints, Mapping) else {}
@@ -216,8 +188,6 @@ class MicrogridSystem:
         """
         obs: dict[str, Any] = {}
         for name, comp in self.components.items():
-            if comp.type == "ems":
-                continue
             if comp.type == "external":
                 data = external_results.get(name, {})
                 obs[name] = {
