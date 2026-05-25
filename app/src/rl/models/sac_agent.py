@@ -66,5 +66,4 @@ def run():
     logger.info("SAC agent training completed and models saved.")
 
 
-# run setup on startup
 run()

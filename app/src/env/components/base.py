@@ -1,4 +1,5 @@
 class BaseComponent:
+
     observation_spec: dict[str, tuple[float, float]] = {"power": (0, 1e4)}
 
     def __init__(self, name: str, type: str, config: dict | None = None):

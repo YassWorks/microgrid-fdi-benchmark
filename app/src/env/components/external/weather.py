@@ -3,6 +3,7 @@ from app.src.env.components.external.base import BaseWeatherDataComponent
 
 
 class WeatherData(BaseWeatherDataComponent):
+
     observation_spec = {
         "power": (0, 1e4),
         "temperature": (-50, 60),

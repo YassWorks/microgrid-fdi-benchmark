@@ -3,6 +3,7 @@ from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class Battery(BaseESSComponent):
+
     def __init__(self, name: str, config=None):
         super().__init__(name=name, config=config)
 

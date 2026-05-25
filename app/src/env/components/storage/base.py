@@ -3,6 +3,7 @@ from app.src.env.components.base import BaseComponent
 
 
 class BaseESSComponent(BaseComponent, ABC):
+
     observation_spec = {
         "power": (-1e4, 1e4),
         "soc": (0, 1),
