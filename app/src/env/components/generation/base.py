@@ -5,7 +5,12 @@ class BaseGenerationComponent(BaseComponent):
 
     def __init__(self, name: str, config=None):
         super().__init__(name, type="generation", config=config)
-        self.capacity_kw = float(self.config["capacity_kw"])
+        capacity_kw = self.config["capacity_kw"]
+
+        if capacity_kw <= 0:
+            raise ValueError("capacity_kw must be > 0")
+
+        self.capacity_kw = float(capacity_kw)
 
 
 class BaseSolarGenerationComponent(BaseGenerationComponent):

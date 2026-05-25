@@ -1,3 +1,5 @@
+# use `uv run -m app.src.rl.models.sac_agent` in root dir to get the models
+
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from stable_baselines3.common.env_checker import check_env
@@ -5,7 +7,11 @@ from stable_baselines3.common.env_checker import check_env
 from app.src.config.component_registry import load_config
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.microgrid import MicrogridEnv
-from app.src.utils.component_factory import build_components
+from app.src.utils.component_factory import (
+    build_attacker,
+    build_components,
+    build_penalties,
+)
 from app.src.utils.model_saver import save_model, save_normalizer
 from app.src.utils.settings import get_settings
 from app.src.utils.logger import get_logger
@@ -20,14 +26,14 @@ settings = get_settings()
 def make_env():
     conf = load_config()
     comps = build_components(conf)
+    penalties = build_penalties(conf)
+    attacker = build_attacker(conf)
 
-    system = MicrogridSystem(components=comps, penalties={})
+    system = MicrogridSystem(components=comps, penalties=penalties, attacker=attacker)
     env = MicrogridEnv(system=system)
 
     env = MicrogridActionWrapper(env)
-    print("Action space:", env.action_space)
     env = MicrogridObsWrapper(env)
-    print("Observation space:", env.observation_space)
 
     return env
 

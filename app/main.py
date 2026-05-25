@@ -2,9 +2,6 @@ import time
 
 from app.src.config.component_registry import load_config
 from app.src.utils.component_factory import build_ems, build_env
-from app.src.utils.logger import get_logger
-
-logger = get_logger(__name__)
 
 
 def main() -> None:

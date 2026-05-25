@@ -15,6 +15,11 @@ def _import_from_path(class_path: str):
     return getattr(module, class_name)
 
 
+def build_penalties(config: dict) -> dict:
+    penalties = config.get("penalties", {})
+    return {key: float(value) for key, value in penalties.items()}
+
+
 def build_components(config: dict) -> dict:
     components = {}
 
@@ -40,9 +45,13 @@ def build_components(config: dict) -> dict:
     return components
 
 
+def build_attacker(config: dict):
+    return None
+
+
 def build_system(config: dict) -> MicrogridSystem:
     comps = build_components(config)
-    return MicrogridSystem(components=comps, penalties=config.get("penalties", {}))
+    return MicrogridSystem(components=comps, penalties=build_penalties(config), attacker=build_attacker(config))
 
 
 def build_env(config: dict) -> MicrogridEnv:

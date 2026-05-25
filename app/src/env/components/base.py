@@ -8,7 +8,7 @@ class BaseComponent:
         self.config = config or {}
 
     def reset(self, ctx: dict):
-        # stateless components can use the default lifecycle reset.
+        # stateless components can use the default reset
         return None
 
     def step(self, ctx: dict, setpoints: dict) -> dict:

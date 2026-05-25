@@ -1,8 +1,7 @@
-from abc import ABC
 from app.src.env.components.base import BaseComponent
 
 
-class BaseESSComponent(BaseComponent, ABC):
+class BaseESSComponent(BaseComponent):
 
     observation_spec = {
         "power": (-1e4, 1e4),
@@ -24,7 +23,7 @@ class BaseESSComponent(BaseComponent, ABC):
         efficiency = self.config["efficiency"]
         max_charge_kw = self.config["max_charge_kw"]
         max_discharge_kw = self.config["max_discharge_kw"]
-        soc = self.config.get("init_soc", 0.5)
+        soc = self.config["init_soc"]
 
         if capacity_kwh <= 0:
             raise ValueError("capacity_kwh must be > 0")

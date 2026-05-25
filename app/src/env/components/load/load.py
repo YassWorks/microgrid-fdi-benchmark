@@ -1,6 +1,5 @@
 import numpy as np
 from app.src.env.components.load.base import BaseLoadComponent
-from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class LoadComponent(BaseLoadComponent):
@@ -8,7 +7,6 @@ class LoadComponent(BaseLoadComponent):
     def __init__(self, name: str, config=None):
         super().__init__(name, config=config)
 
-    @monitor_component_step("load")
     def step(self, ctx: dict, setpoints: dict) -> dict:
         time = ctx["time"]
         rng = ctx["rng"]
@@ -22,7 +20,5 @@ class LoadComponent(BaseLoadComponent):
         demand = (
             base_kw + evening_peak_kw + morning_peak_kw + afternoon_peak_kw + noise_kw
         )
-
-        Monitoring.record_load(self.name, demand)
 
         return {"power": demand}

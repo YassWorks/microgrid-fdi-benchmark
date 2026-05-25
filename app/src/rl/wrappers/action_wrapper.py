@@ -60,7 +60,6 @@ class MicrogridActionWrapper(gym.ActionWrapper):
         """
         Convert flat SAC action vector into structured action dict.
         """
-
         action = np.asarray(action, dtype=np.float32)
 
         # Split routing and setpoints

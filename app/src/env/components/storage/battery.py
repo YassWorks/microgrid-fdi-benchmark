@@ -1,8 +1,7 @@
 from app.src.env.components.storage.base import BaseESSComponent
-from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
-class Battery(BaseESSComponent):
+class Battery(BaseESSComponent):  # BROKEN. EMS will NOT send setpoints. Must figure out how and where to apply the charge/discharge routing logic.
 
     def __init__(self, name: str, config=None):
         super().__init__(name=name, config=config)
@@ -11,17 +10,14 @@ class Battery(BaseESSComponent):
         init_soc = self.config.get("init_soc")
         self.soc = float(init_soc)
 
-    @monitor_component_step("battery")
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        charge_kw = setpoints.get("charge_power")
-        discharge_kw = setpoints.get("discharge_power")
+        charge_kw = setpoints["charge_power"]
+        discharge_kw = setpoints["discharge_power"]
 
-        dt_hours = ctx.get("dt_hours", 1.0)
+        dt_hours = ctx["dt_hours"]
 
         actual_charge = self.apply_charge(charge_kw, dt_hours)
         actual_discharge = self.apply_discharge(discharge_kw, dt_hours)
-
-        Monitoring.record_battery_soc(self.name, self.soc)
 
         return {
             "power": actual_discharge - actual_charge,
