@@ -11,7 +11,7 @@ class WindProduction(BaseWindGenerationComponent):
     @monitor_component_step("wind")
     def step(self, ctx: dict, setpoints: dict) -> dict:
         weather = ctx.get("weather", {})
-        wind_speed = weather.get("wind_speed", 8.0)
+        wind_speed = weather.get("wind_speed", 0.0)
 
         base_power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
 

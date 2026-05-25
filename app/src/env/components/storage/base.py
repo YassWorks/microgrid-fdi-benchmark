@@ -20,11 +20,11 @@ class BaseESSComponent(BaseComponent, ABC):
     ):
         super().__init__(name, type="storage", config=config)
 
-        capacity_kwh = self.config.get("capacity_kwh", 100.0)
+        capacity_kwh = self.config["capacity_kwh"]
+        efficiency = self.config["efficiency"]
+        max_charge_kw = self.config["max_charge_kw"]
+        max_discharge_kw = self.config["max_discharge_kw"]
         soc = self.config.get("init_soc", 0.5)
-        efficiency = self.config.get("efficiency", 0.95)
-        max_charge_kw = self.config.get("max_charge_kw", 20.0)
-        max_discharge_kw = self.config.get("max_discharge_kw", 20.0)
 
         if capacity_kwh <= 0:
             raise ValueError("capacity_kwh must be > 0")

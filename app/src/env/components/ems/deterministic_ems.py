@@ -26,8 +26,8 @@ class DeterministicEMS(BaseEMS):
         for name, data in observation.items():
             if not isinstance(data, dict):
                 continue
-            comp_type = self.component_types.get(name)
-            power = float(data.get("power", 0.0))
+            comp_type = self.component_types[name]
+            power = float(data["power"])
 
             if comp_type == "generation":
                 generation_names.append(name)
@@ -38,11 +38,11 @@ class DeterministicEMS(BaseEMS):
             elif comp_type == "storage":
                 storage_names.append(name)
                 storage_info[name] = {
-                    "soc": float(data.get("soc", 0.0)),
-                    "max_charge_kw": float(data.get("max_charge_kw", 0.0)),
-                    "max_discharge_kw": float(data.get("max_discharge_kw", 0.0)),
-                    "full_soc_threshold": float(data.get("full_soc_threshold", 0.999)),
-                    "min_discharge_soc": float(data.get("min_discharge_soc", 0.2)),
+                    "soc": float(data["soc"]),
+                    "max_charge_kw": float(data["max_charge_kw"]),
+                    "max_discharge_kw": float(data["max_discharge_kw"]),
+                    "full_soc_threshold": float(data["full_soc_threshold"]),
+                    "min_discharge_soc": float(data["min_discharge_soc"]),
                 }
 
         return {

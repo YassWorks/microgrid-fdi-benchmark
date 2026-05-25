@@ -101,8 +101,8 @@ class MicrogridSystem:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         if not isinstance(action, Mapping):
             return {}, {}
-        routing = action.get("routing", {})
-        setpoints = action.get("setpoints", {})
+        routing = action.get("routing")
+        setpoints = action.get("setpoints")
         routing = dict(routing) if isinstance(routing, Mapping) else {}
         setpoints = dict(setpoints) if isinstance(setpoints, Mapping) else {}
         return routing, setpoints
@@ -157,7 +157,11 @@ class MicrogridSystem:
         This keeps action parsing robust for manual actions and random samples.
         """
         if isinstance(raw_setpoints, Mapping):
-            return dict(raw_setpoints)
+            d = dict(raw_setpoints)
+            if comp.type == "storage":
+                d.setdefault("charge_power", 0.0)
+                d.setdefault("discharge_power", 0.0)
+            return d
 
         if hasattr(raw_setpoints, "item"):
             raw_setpoints = raw_setpoints.item()
@@ -217,8 +221,8 @@ class MicrogridSystem:
         """
         return {
             "soc": comp.soc,
-            "max_charge_kw": float(getattr(comp, "max_charge_kw", 0.0)),
-            "max_discharge_kw": float(getattr(comp, "max_discharge_kw", 0.0)),
+            "max_charge_kw": float(getattr(comp, "max_charge_kw")),
+            "max_discharge_kw": float(getattr(comp, "max_discharge_kw")),
             "full_soc_threshold": float(comp.config.get("full_soc_threshold", 0.999)),
             "min_discharge_soc": float(comp.config.get("min_discharge_soc", 0.2)),
         }
@@ -262,7 +266,8 @@ class MicrogridSystem:
 
         curtailment_rate = float(
             self.penalties.get(
-                "curtailment", self.penalties.get("curtailment_penalty_per_kwh", 0.0)
+                "curtailment",
+                self.penalties.get("curtailment_penalty_per_kwh", 0.0),
             )
         )
         load_shedding_rate = float(

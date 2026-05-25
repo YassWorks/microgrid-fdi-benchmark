@@ -50,9 +50,9 @@ def build_env(config: dict) -> MicrogridEnv:
     grid = config.get("grid", {})
     return MicrogridEnv(
         system=system,
-        max_import_kw=float(grid.get("max_import_kw", 100.0)),
-        max_export_kw=float(grid.get("max_export_kw", 100.0)),
-        initial_balance=float(grid.get("initial_balance", 1000.0)),
+        max_import_kw=float(grid.get("max_import_kw")),
+        max_export_kw=float(grid.get("max_export_kw")),
+        initial_balance=float(grid.get("initial_balance")),
     )
 
 

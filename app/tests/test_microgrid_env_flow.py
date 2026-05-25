@@ -15,7 +15,7 @@ def _val(arr):
 def env() -> MicrogridEnv:
     conf = load_config()
     comps = build_components(conf)
-    system = MicrogridSystem(components=comps, penalties=conf.get("penalties", {}))
+    system = MicrogridSystem(components=comps, penalties=conf.get("penalties"))
     return MicrogridEnv(system=system)
 
 

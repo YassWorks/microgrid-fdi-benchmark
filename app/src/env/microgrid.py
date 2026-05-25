@@ -63,7 +63,7 @@ class MicrogridEnv(gym.Env):
         with Monitoring.time_step():
             out = self.system.step(ctx, action)
 
-        reward = out.get("reward", 0.0)
+        reward = out["reward"]
         truncated = self.time >= self.episode_horizon
         terminated, termination_penalty = self._termination_from_limits(out)
 
@@ -74,12 +74,12 @@ class MicrogridEnv(gym.Env):
             reward=reward,
             balance=self.balance,
             grid_financial_delta=out["grid_financial_delta"],
-            curtailment_penalty=out.get("curtailment_penalty", 0.0),
-            load_shedding_penalty=out.get("load_shedding_penalty", 0.0),
-            needed_import_kwh=out.get("needed_import_kwh", 0.0),
-            excess_export_kwh=out.get("excess_export_kwh", 0.0),
-            curtailed_kwh=out.get("curtailed_kwh", 0.0),
-            unmet_load_kwh=out.get("unmet_load_kwh", 0.0),
+            curtailment_penalty=out["curtailment_penalty"],
+            load_shedding_penalty=out["load_shedding_penalty"],
+            needed_import_kwh=out["needed_import_kwh"],
+            excess_export_kwh=out["excess_export_kwh"],
+            curtailed_kwh=out["curtailed_kwh"],
+            unmet_load_kwh=out["unmet_load_kwh"],
         )
 
         if terminated:
@@ -110,15 +110,17 @@ class MicrogridEnv(gym.Env):
         energy_sources = generation + battery_discharge_sources + ["grid_import"]
         energy_sinks = load_sinks + battery_charge_sinks + ["grid_export"]
 
-        routing = {
-            src: spaces.Dict(
-                {
-                    sk: spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32)
-                    for sk in energy_sinks
-                }
-            )
-            for src in energy_sources
-        }
+        routing = spaces.Dict(
+            {
+                src: spaces.Dict(
+                    {
+                        sk: spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32)
+                        for sk in energy_sinks
+                    }
+                )
+                for src in energy_sources
+            }
+        )
 
         setpoints = spaces.Dict(
             {n: spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32) for n in generation}
@@ -126,7 +128,7 @@ class MicrogridEnv(gym.Env):
 
         return spaces.Dict(
             {
-                "routing": spaces.Dict(routing),
+                "routing": routing,
                 "setpoints": setpoints,
             }
         )

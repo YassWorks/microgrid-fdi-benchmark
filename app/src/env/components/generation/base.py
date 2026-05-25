@@ -5,7 +5,7 @@ class BaseGenerationComponent(BaseComponent):
 
     def __init__(self, name: str, config=None):
         super().__init__(name, type="generation", config=config)
-        self.capacity_kw = float(self.config.get("capacity_kw", 0))
+        self.capacity_kw = float(self.config["capacity_kw"])
 
 
 class BaseSolarGenerationComponent(BaseGenerationComponent):

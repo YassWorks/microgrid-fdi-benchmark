@@ -10,7 +10,7 @@ class SolarProduction(BaseSolarGenerationComponent):
 
     @monitor_component_step("solar")
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        time = ctx.get("time", 0)
+        time = ctx["time"]
         weather = ctx.get("weather", {})
         cloud = weather.get("cloud_cover", 0.0)
 

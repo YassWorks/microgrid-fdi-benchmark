@@ -10,8 +10,8 @@ class PriceData(BasePriceDataComponent):
         super().__init__(name, config)
 
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        time = ctx.get("time", 0)
-        rng = ctx.get("rng", np.random.default_rng())
+        time = ctx["time"]
+        rng = ctx["rng"]
 
         base_price = 0.2
         if 18 <= time < 23:

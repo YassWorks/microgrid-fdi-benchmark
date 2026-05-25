@@ -117,8 +117,8 @@ class SacPolicyAdapter:
         )
 
     def _build_summary(self, action_dict: dict[str, Any]) -> PolicyPredictionSummary:
-        setpoints = action_dict.get("setpoints", {})
-        routing = action_dict.get("routing", {})
+        setpoints = action_dict.get("setpoints")
+        routing = action_dict.get("routing")
 
         generation_targets = []
         routing_targets = []

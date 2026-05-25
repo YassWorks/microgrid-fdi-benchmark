@@ -8,13 +8,13 @@ class Battery(BaseESSComponent):
         super().__init__(name=name, config=config)
 
     def reset(self, ctx: dict) -> None:
-        init_soc = self.config.get("init_soc", 0.5)
+        init_soc = self.config.get("init_soc")
         self.soc = float(init_soc)
 
     @monitor_component_step("battery")
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        charge_kw = setpoints.get("charge_power", 0.0)
-        discharge_kw = setpoints.get("discharge_power", 0.0)
+        charge_kw = setpoints.get("charge_power")
+        discharge_kw = setpoints.get("discharge_power")
 
         dt_hours = ctx.get("dt_hours", 1.0)
 
