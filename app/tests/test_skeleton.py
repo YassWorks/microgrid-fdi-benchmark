@@ -23,16 +23,20 @@ def test_skeleton():
 
     comps = build_components(conf)
 
-    system = MicrogridSystem(components=comps, penalties={})
+    system = MicrogridSystem(
+        components=comps,
+        penalties=conf.get("penalties", {}),
+        max_import_kw=float(conf.get("grid", {}).get("max_import_kw", 100.0)),
+        max_export_kw=float(conf.get("grid", {}).get("max_export_kw", 100.0)),
+    )
     env = MicrogridEnv(system=system)
-
-    action: dict = {"routing": {}, "setpoints": {}}
 
     obs = env.reset()
 
     output = ""
 
     for _ in range(10):
+        action = env.action_space.sample()
         obs, reward, terminated, truncated, info = env.step(action)
         output += (
             f"Observation:\n{json.dumps(_convert_to_serializable(obs), indent=2)}\n\n"

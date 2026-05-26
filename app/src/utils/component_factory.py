@@ -51,7 +51,14 @@ def build_attacker(config: dict):
 
 def build_system(config: dict) -> MicrogridSystem:
     comps = build_components(config)
-    return MicrogridSystem(components=comps, penalties=build_penalties(config), attacker=build_attacker(config))
+    grid = config.get("grid", {})
+    return MicrogridSystem(
+        components=comps,
+        penalties=build_penalties(config),
+        max_import_kw=float(grid.get("max_import_kw", 100.0)),
+        max_export_kw=float(grid.get("max_export_kw", 100.0)),
+        attacker=build_attacker(config),
+    )
 
 
 def build_env(config: dict) -> MicrogridEnv:

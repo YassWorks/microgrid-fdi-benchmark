@@ -18,10 +18,13 @@ class SolarProduction(BaseSolarGenerationComponent):
         cloud = weather["cloud_cover"]
 
         daylight = max(0, np.sin((time - 6) / 12 * np.pi))
-        base_power = self.capacity_kw * daylight * (1 - cloud)
+        available_power = self.capacity_kw * daylight * (1 - cloud)
 
-        intensity = setpoints["generation_intensity"]
+        intensity = float(setpoints["intensity"])
         intensity = float(np.clip(intensity, 0.0, 1.0))
-        power = base_power * intensity
+        power = available_power * intensity
 
-        return {"power": power}
+        return {
+            "power": power,
+            "available_power": available_power,
+        }

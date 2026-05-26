@@ -48,3 +48,5 @@ grid:
 
 penalties:
   curtailment_penalty_per_kwh: 0.1
+  battery_degradation_penalty_per_kwh: 0.05
+  grid_exchange_penalty_per_kwh: 0.02

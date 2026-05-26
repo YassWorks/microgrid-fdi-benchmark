@@ -17,14 +17,6 @@ class MicrogridEnv(gym.Env):
         its own key. The EMS decides power setpoints. System enforces
         power balance, curtailment, and blackout.
 
-        Example:
-        {
-            "solar_1": {"intensity": np.array([0.8])},
-            "wind_1":  {"intensity": np.array([1.0])},
-            "battery_1": {"p_set": np.array([-10.0])},     # negative = charge
-            "grid": {"p_set": np.array([5.0])},            # positive = import
-        }
-
     Observation space:
         Dict with global state + per-component observations.
         Includes ``price`` as a top-level scalar for direct economic
@@ -88,7 +80,7 @@ class MicrogridEnv(gym.Env):
 
         logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
 
-        return obs, reward, terminated, truncated, {}
+        return obs, reward, terminated, truncated, out
 
     def _build_action_space(self) -> spaces.Dict:
         """
@@ -172,6 +164,7 @@ class MicrogridEnv(gym.Env):
     def _build_observation(self, raw_obs: dict) -> dict:
         """
         Convert the raw system observation into a Gymnasium-compatible dict.
+        This is what will get fed to the EMS.
         """
         hour = self.time % 24
         obs: dict[str, np.ndarray | dict] = {
@@ -203,7 +196,7 @@ class MicrogridEnv(gym.Env):
         return obs
 
     def _build_step_context(self) -> dict:
-        return {"time": self.time, "rng": self.np_random}
+        return {"time": self.time, "rng": self.np_random, "dt_hours": 1.0}
 
     def _termination_from_limits(self, out: dict) -> tuple[bool, float]:
         """
@@ -212,7 +205,7 @@ class MicrogridEnv(gym.Env):
         * Blackout: supply < demand
         * Bankruptcy: balance would go negative
         """
-        blackout = float(out.get("blackout", 0.0))
+        blackout = float(out["blackout"])
         if blackout > 0:
             return True, abs(blackout) * 100.0
 

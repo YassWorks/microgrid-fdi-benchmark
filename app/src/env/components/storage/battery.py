@@ -1,28 +1,44 @@
 from app.src.env.components.storage.base import BaseESSComponent
 
 
-class Battery(BaseESSComponent):  # BROKEN. EMS will NOT send setpoints. Must figure out how and where to apply the charge/discharge routing logic.
+class Battery(BaseESSComponent):
+    """
+    Battery Energy Storage System (BESS).
+
+    The EMS sends a single signed setpoint ``p_set``:
+        * p_set > 0  -> discharge (source)
+        * p_set < 0  -> charge    (sink)
+        * p_set = 0  -> idle
+
+    Physical limits are enforced internally:
+        * Charge  capped by ``max_charge_kw`` and remaining SOC headroom.
+        * Discharge capped by ``max_discharge_kw`` and current SOC.
+    """
 
     def __init__(self, name: str, config=None):
         super().__init__(name=name, config=config)
 
     def reset(self, ctx: dict) -> None:
-        init_soc = self.config.get("init_soc")
+        init_soc = self.config["init_soc"]
         self.soc = float(init_soc)
 
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        charge_kw = setpoints["charge_power"]
-        discharge_kw = setpoints["discharge_power"]
+        p_set = float(setpoints["p_set"])
+        dt_hours = float(ctx["dt_hours"])
 
-        dt_hours = ctx["dt_hours"]
+        if p_set > 0:
+            actual_discharge = self.apply_discharge(p_set, dt_hours)
+            actual_charge = 0.0
+        elif p_set < 0:
+            actual_charge = self.apply_charge(-p_set, dt_hours)
+            actual_discharge = 0.0
+        else:
+            actual_charge = actual_discharge = 0.0
 
-        actual_charge = self.apply_charge(charge_kw, dt_hours)
-        actual_discharge = self.apply_discharge(discharge_kw, dt_hours)
+        net_power = actual_discharge - actual_charge
 
         return {
-            "power": actual_discharge - actual_charge,
-            "charge_power": actual_charge,
-            "discharge_power": actual_discharge,
+            "power": net_power,
             "soc": self.soc,
         }
 

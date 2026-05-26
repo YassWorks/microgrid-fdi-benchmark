@@ -5,8 +5,8 @@ from app.src.env.components.generation.base import BaseWindGenerationComponent
 class WindProduction(BaseWindGenerationComponent):
 
     observation_spec = {
-        "power": (0, 1e4),               # power after applying intensity, in kW
-        "available_power": (0, 1e4),     # power before applying intensity, in kW
+        "power": (0, 1e4),
+        "available_power": (0, 1e4),
     }
 
     def __init__(self, name: str, config=None):
@@ -16,10 +16,13 @@ class WindProduction(BaseWindGenerationComponent):
         weather = ctx["weather"]
         wind_speed = weather["wind_speed"]
 
-        base_power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
+        available_power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
 
-        intensity = setpoints["generation_intensity"]
+        intensity = float(setpoints["intensity"])
         intensity = float(np.clip(intensity, 0.0, 1.0))
-        power = base_power * intensity
+        power = available_power * intensity
 
-        return {"power": power}
+        return {
+            "power": power,
+            "available_power": available_power,
+        }
