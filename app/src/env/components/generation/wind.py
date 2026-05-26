@@ -4,6 +4,11 @@ from app.src.env.components.generation.base import BaseWindGenerationComponent
 
 class WindProduction(BaseWindGenerationComponent):
 
+    observation_spec = {
+        "power": (0, 1e4),               # power after applying intensity, in kW
+        "available_power": (0, 1e4),     # power before applying intensity, in kW
+    }
+
     def __init__(self, name: str, config=None):
         super().__init__(name, config)
 

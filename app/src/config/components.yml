@@ -48,4 +48,3 @@ grid:
 
 penalties:
   curtailment_penalty_per_kwh: 0.1
-  load_shedding_penalty_per_kwh: 1.0

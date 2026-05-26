@@ -4,6 +4,11 @@ from app.src.env.components.generation.base import BaseSolarGenerationComponent
 
 class SolarProduction(BaseSolarGenerationComponent):
 
+    observation_spec = {
+        "power": (0, 1e4),
+        "available_power": (0, 1e4),
+    }
+
     def __init__(self, name: str, config=None):
         super().__init__(name, config)
 
