@@ -24,13 +24,15 @@ class MicrogridSystem:
         pass
 
     def step(self, ctx: dict, action: dict) -> dict[str, Any]:
-        # defining the exact signature
+        # defining the exact signature this function needs to generate
         out = {
             "reward": 0,
             "grid_financial_delta": 0,
             "observation": {},  # must be of type: dict[str, np.ndarray] (or nested dicts)
             "needed_import_kwh": 0,
             "excess_export_kwh": 0,
+            "curtailment_penalty": 0,
+            "load_shedding_penalty": 0,
         }
         return out
 
