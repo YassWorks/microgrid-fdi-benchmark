@@ -29,7 +29,14 @@ def make_env():
     penalties = build_penalties(conf)
     attacker = build_attacker(conf)
 
-    system = MicrogridSystem(components=comps, penalties=penalties, attacker=attacker)
+    grid = conf.get("grid", {})
+    system = MicrogridSystem(
+        components=comps,
+        penalties=penalties,
+        max_import_kw=float(grid.get("max_import_kw", 100.0)),
+        max_export_kw=float(grid.get("max_export_kw", 100.0)),
+        attacker=attacker,
+    )
     env = MicrogridEnv(system=system)
 
     env = MicrogridActionWrapper(env)

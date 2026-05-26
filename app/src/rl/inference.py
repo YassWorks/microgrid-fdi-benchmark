@@ -22,7 +22,8 @@ class PolicyPredictionSummary:
     source_label: str = "EMS"
     model_name: str | None = None
     generation_targets: tuple[tuple[str, float], ...] = ()
-    routing_targets: tuple[str, ...] = ()
+    storage_targets: tuple[tuple[str, float], ...] = ()
+    grid_targets: tuple[tuple[str, float], ...] = ()
     note: str = ""
 
 
@@ -117,44 +118,37 @@ class SacPolicyAdapter:
         )
 
     def _build_summary(self, action_dict: dict[str, Any]) -> PolicyPredictionSummary:
-        setpoints = action_dict.get("setpoints")
-        routing = action_dict.get("routing")
-
         generation_targets = []
-        routing_targets = []
+        storage_targets = []
+        grid_targets = []
 
-        for name, value in setpoints.items():
-            generation_targets.append((name, self._to_float(value)))
+        for comp_name, setpoints in action_dict.items():
+            if not isinstance(setpoints, dict):
+                continue
+            for key, value in setpoints.items():
+                val = self._to_float(value)
+                if comp_name == "grid":
+                    grid_targets.append((comp_name, val))
+                elif key == "intensity":
+                    generation_targets.append((comp_name, val))
+                elif key == "p_set":
+                    storage_targets.append((comp_name, val))
 
         generation_targets.sort(key=lambda item: item[0])
-
-        for source, targets in routing.items():
-            if not isinstance(targets, dict):
-                continue
-
-            active = []
-
-            for sink, weight in targets.items():
-                weight = self._to_float(weight)
-                if weight > 0.2:
-                    active.append((sink, weight))
-            if active:
-                active.sort(key=lambda item: item[1], reverse=True)
-                sink, weight = active[0]
-                routing_targets.append(f"{source} -> {sink} ({weight:.2f})")
+        storage_targets.sort(key=lambda item: item[0])
+        grid_targets.sort(key=lambda item: item[0])
 
         return PolicyPredictionSummary(
             source_label="MODEL",
             model_name=self.model_name,
             generation_targets=tuple(generation_targets),
-            routing_targets=tuple(routing_targets[:6]),
+            storage_targets=tuple(storage_targets),
+            grid_targets=tuple(grid_targets),
             note="Deterministic SAC inference",
         )
 
-    def _to_float(self, value: Any) -> float:
-        if hasattr(value, "item"):
-            value = value.item()
-        try:
-            return float(value)
-        except (TypeError, ValueError):
-            return 0.0
+    @staticmethod
+    def _to_float(value: Any) -> float:
+        if isinstance(value, np.ndarray):
+            return float(value[0])
+        return float(value)
