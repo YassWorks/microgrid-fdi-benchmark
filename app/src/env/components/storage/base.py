@@ -41,10 +41,12 @@ class BaseESSComponent(BaseComponent):
         self.efficiency = float(efficiency)
         self.max_charge_kw = float(max_charge_kw)
         self.max_discharge_kw = float(max_discharge_kw)
+        self.min_discharge_soc = float(self.config.get("min_discharge_soc", 0.0))
+        self.full_soc_threshold = float(self.config.get("full_soc_threshold", 1.0))
 
     @property
     def soc_kwh(self) -> float:
         return self.soc * self.capacity_kwh
 
     def _clamp_soc(self) -> None:
-        self.soc = min(max(self.soc, 0.0), 1.0)
+        self.soc = min(max(self.soc, 0.0), self.full_soc_threshold)

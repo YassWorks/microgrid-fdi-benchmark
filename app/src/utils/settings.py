@@ -15,7 +15,7 @@ class Settings(BaseSettings):
 
     default_paths: dict[str, str] = {
         "logs": f"{cache_dir}/logs",
-        "models": f"{models_dir}/models",
+        "models": models_dir,
         "tensorboard": f"{cache_dir}/tensorboard",
     }
 

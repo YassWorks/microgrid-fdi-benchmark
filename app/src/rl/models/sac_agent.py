@@ -22,6 +22,14 @@ from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 logger = get_logger(__name__)
 settings = get_settings()
 
+try:
+    import tensorboard
+
+    HAS_TENSORBOARD = True
+except ImportError:
+    HAS_TENSORBOARD = False
+    logger.warning("tensorboard not installed; training will proceed without logging.")
+
 
 def make_env():
     conf = load_config()
@@ -69,14 +77,17 @@ def run():
         gamma=0.99,
         tau=0.005,
         ent_coef="auto",
-        tensorboard_log=settings.default_paths["tensorboard"],
+        tensorboard_log=(
+            settings.default_paths["tensorboard"] if HAS_TENSORBOARD else None
+        ),
     )
 
-    model.learn(total_timesteps=10000, progress_bar=True)
+    model.learn(total_timesteps=10000, progress_bar=False)
 
     save_model(model)
     save_normalizer(env)
     logger.info("SAC agent training completed and models saved.")
 
 
-run()
+if __name__ == "__main__":
+    run()

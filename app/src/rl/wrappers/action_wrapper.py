@@ -62,6 +62,6 @@ class MicrogridActionWrapper(gym.ActionWrapper):
 
             if comp_name not in action_dict:
                 action_dict[comp_name] = {}
-            action_dict[comp_name][key] = np.array([value], dtype=np.float32)
+            action_dict[comp_name][key] = np.asarray(value, dtype=np.float32).reshape(1)
 
         return action_dict

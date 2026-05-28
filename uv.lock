@@ -876,7 +876,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "gurobipy", specifier = ">=12.0.1" },
+    { name = "gurobipy", specifier = ">=13.0.2" },
     { name = "gymnasium", specifier = ">=1.2.3" },
     { name = "numpy", specifier = ">=2.4.4" },
     { name = "prometheus-client", specifier = ">=0.25.0" },
