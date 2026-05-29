@@ -420,8 +420,16 @@ class MicrogridRenderer:
             1 for c in self.components.values() if c.type in ("generation", "storage")
         )
         has_grid = "grid" in self._last_action
-        # Title(52) + rows(28ea) + grid(28) + external(~56) + padding(32)
-        ph = 52 + (num_controllable * 28) + (28 if has_grid else 0) + 56 + 32
+        has_fallback = "_ems_fallback_reason" in self._last_action
+        # Title(52) + rows(28ea) + grid(28) + external(~56) + fallback(24) + padding(32)
+        ph = (
+            52
+            + (num_controllable * 28)
+            + (28 if has_grid else 0)
+            + 56
+            + (24 if has_fallback else 0)
+            + 32
+        )
         ph = min(ph, surf_h - 100)  # cap so it doesn't eat the whole screen
 
         # Panel background
@@ -500,6 +508,15 @@ class MicrogridRenderer:
             self.screen.blit(
                 self.font.render(w_line, True, COLORS["weather"]), (px + 14, y)
             )
+            y += 24
+
+        # Fallback note (one-step temporary indicator)
+        if has_fallback:
+            fallback_reason = self._last_action["_ems_fallback_reason"]
+            note = self.font.render(
+                f"[WARN] {fallback_reason}", True, ALARM_COLORS["curtailment"]
+            )
+            self.screen.blit(note, (px + 14, y))
 
     def _draw_mini_gauge(
         self,
