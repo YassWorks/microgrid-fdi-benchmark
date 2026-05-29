@@ -69,6 +69,9 @@ class MicrogridEnv(gym.Env):
         ctx = self._build_step_context()
         self.system.reset(ctx)
 
+        if self.renderer is not None:
+            self.renderer.reset_episode()
+
         raw_obs = self.system.get_raw_obs(ctx)
         return self._build_observation(raw_obs), {}
 

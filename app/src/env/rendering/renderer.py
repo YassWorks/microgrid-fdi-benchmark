@@ -96,6 +96,15 @@ class MicrogridRenderer:
     # Public API
     # ------------------------------------------------------------------
 
+    def reset_episode(self) -> None:
+        """Clear per-episode alarm state so a new run starts clean."""
+        self.blackout_flash = 0
+        self.curtailment_nodes = set()
+        self._last_action = {}
+        self._last_output = {}
+        # Also release pause so the new episode doesn't start frozen
+        self.pause_btn.paused = False
+
     def update(self, action: dict, out: dict, time: int = 0) -> None:
         """Feed the latest action (EMS request) and step output (actual) into the renderer."""
         self.phase += 1.0
@@ -153,15 +162,24 @@ class MicrogridRenderer:
         """
         delay = self.slider.get_step_delay_ms()
         start_ticks = pygame.time.get_ticks()
+        was_paused = False
 
         while True:
             self.process_events()
             self.render()
 
             if self.paused:
+                if not was_paused:
+                    was_paused = True
                 # Stay in the loop at ~60 fps until PLAY is clicked
                 pygame.time.wait(16)
                 continue
+
+            # Just unpaused — clear lingering blackout flash so it
+            # doesn't leak into the next step / episode
+            if was_paused:
+                self.blackout_flash = 0
+                was_paused = False
 
             elapsed = pygame.time.get_ticks() - start_ticks
             if elapsed >= delay:
