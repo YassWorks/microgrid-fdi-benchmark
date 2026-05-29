@@ -312,6 +312,8 @@ class MicrogridSystem:
                     "soc": self._to_float(result["soc"]),
                     "max_charge_kw": float(comp.max_charge_kw),
                     "max_discharge_kw": float(comp.max_discharge_kw),
+                    "capacity_kwh": float(comp.capacity_kwh),
+                    "efficiency": float(comp.efficiency),
                     "full_soc_threshold": float(comp.config["full_soc_threshold"]),
                     "min_discharge_soc": float(comp.config["min_discharge_soc"]),
                 }
