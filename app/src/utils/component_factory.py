@@ -61,7 +61,7 @@ def build_system(config: dict) -> MicrogridSystem:
     )
 
 
-def build_env(config: dict) -> MicrogridEnv:
+def build_env(config: dict, render_mode: str | None = None) -> MicrogridEnv:
     system = build_system(config)
     grid = config.get("grid", {})
     return MicrogridEnv(
@@ -69,6 +69,7 @@ def build_env(config: dict) -> MicrogridEnv:
         max_import_kw=float(grid.get("max_import_kw")),
         max_export_kw=float(grid.get("max_export_kw")),
         initial_balance=float(grid.get("initial_balance")),
+        render_mode=render_mode,
     )
 
 

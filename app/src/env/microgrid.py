@@ -3,6 +3,7 @@ import numpy as np
 from gymnasium import spaces
 
 from app.src.env.composite.microgrid_system import MicrogridSystem
+from app.src.env.rendering.renderer import MicrogridRenderer
 from app.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -24,6 +25,8 @@ class MicrogridEnv(gym.Env):
         renewables so the EMS knows how much is being curtailed.
     """
 
+    metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 30}
+
     def __init__(
         self,
         system: MicrogridSystem,
@@ -31,6 +34,7 @@ class MicrogridEnv(gym.Env):
         max_import_kw: float = 100.0,
         max_export_kw: float = 100.0,
         initial_balance: float = 1000.0,
+        render_mode: str | None = None,
     ):
         super().__init__()
 
@@ -42,6 +46,10 @@ class MicrogridEnv(gym.Env):
         self.balance = initial_balance
         self.np_random = np.random.default_rng()
         self.time = 0
+        self.render_mode = render_mode
+        self.renderer = None
+        self._last_action: dict = {}
+        self._last_output: dict = {}
 
         self.action_space = self._build_action_space()
         self.observation_space = self._build_observation_space()
@@ -49,7 +57,7 @@ class MicrogridEnv(gym.Env):
         logger.info(
             f"Initialized MicrogridEnv with horizon={episode_horizon}, "
             f"max_import={max_import_kw}, max_export={max_export_kw}, "
-            f"initial_balance={initial_balance}"
+            f"initial_balance={initial_balance}, render_mode={render_mode}"
         )
 
     def reset(self, seed=None, options=None):
@@ -78,9 +86,32 @@ class MicrogridEnv(gym.Env):
         reward -= termination_penalty
         obs = self._build_observation(out["observation"])
 
+        # Store for renderer
+        self._last_action = action
+        self._last_output = out
+
+        if self.render_mode is not None:
+            self.render()
+
         logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
 
         return obs, reward, terminated, truncated, out
+
+    def render(self):
+        if self.render_mode is None:
+            return None
+        if self.renderer is None:
+            self.renderer = MicrogridRenderer(self.system.components, self.render_mode)
+        self.renderer.update(self._last_action, self._last_output, self.time)
+        self.renderer.process_events()
+        frame = self.renderer.render()
+        self.renderer.sleep()
+        return frame
+
+    def close(self):
+        if self.renderer is not None:
+            self.renderer.close()
+            self.renderer = None
 
     def _build_action_space(self) -> spaces.Dict:
         """
