@@ -63,8 +63,17 @@ def test_observation_consistent_with_step_info(env):
     action = env.action_space.sample()
     obs, _, _, _, info = env.step(action)
 
-    observed_generation = _val(obs["solar_1"]["power"]) + _val(obs["wind_1"]["power"])
-    observed_load = _val(obs["load_1"]["power"])
+    # Sum ALL generation and ALL load components dynamically
+    observed_generation = sum(
+        _val(obs[name]["power"])
+        for name, comp in env.system.components.items()
+        if comp.type == "generation"
+    )
+    observed_load = sum(
+        _val(obs[name]["power"])
+        for name, comp in env.system.components.items()
+        if comp.type == "load"
+    )
 
     assert abs(observed_generation - info["generation"]) < 1e-3
     assert abs(observed_load - info["load_demand"]) < 1e-3
@@ -120,6 +129,7 @@ def test_time_features_are_cyclical(env):
 # Physics invariants
 # ------------------------------------------------------------------
 
+
 def test_power_balance_holds(env):
     """
     After every step, generation + battery + grid must equal load,
@@ -159,41 +169,41 @@ def test_soc_conservation(env):
     accounting for round-trip efficiency.
     """
     env.reset()
-    prev_soc = None
+
+    # Track per-battery SOC
+    battery_names = [
+        name for name, comp in env.system.components.items() if comp.type == "storage"
+    ]
+    prev_socs = {name: None for name in battery_names}
 
     for _ in range(20):
         action = env.action_space.sample()
         obs, _, terminated, truncated, info = env.step(action)
 
-        comp_results = info["component_results"]["battery_1"]
-        soc = comp_results["soc"]
-        bat_power = info["battery_power"]
+        for name in battery_names:
+            comp_results = info["component_results"][name]
+            soc = comp_results["soc"]
+            bat_power = comp_results["power"]
+            prev_soc = prev_socs[name]
 
-        if prev_soc is not None:
-            soc_delta = soc - prev_soc
-            # For dt = 1.0 hour:
-            #   charge:  soc += (charge_power * efficiency) / capacity
-            #   discharge: soc -= (discharge_power / efficiency) / capacity
-            # Net effect approximation:
-            #   soc_delta ≈ bat_power * sign_factor / capacity
-            # This is a coarse check; exact depends on clamping.
-            # We just verify SOC moves in the right direction.
-            if bat_power < -1e-6:  # charging
-                assert soc_delta > -1e-3, (
-                    f"SOC should increase when charging: prev={prev_soc}, "
-                    f"now={soc}, power={bat_power}"
-                )
-            elif bat_power > 1e-6:  # discharging
-                assert soc_delta < 1e-3, (
-                    f"SOC should decrease when discharging: prev={prev_soc}, "
-                    f"now={soc}, power={bat_power}"
-                )
+            if prev_soc is not None:
+                soc_delta = soc - prev_soc
+                if bat_power < -1e-6:  # charging
+                    assert soc_delta > -1e-3, (
+                        f"{name}: SOC should increase when charging: "
+                        f"prev={prev_soc}, now={soc}, power={bat_power}"
+                    )
+                elif bat_power > 1e-6:  # discharging
+                    assert soc_delta < 1e-3, (
+                        f"{name}: SOC should decrease when discharging: "
+                        f"prev={prev_soc}, now={soc}, power={bat_power}"
+                    )
 
-        prev_soc = soc
+            prev_socs[name] = soc
 
         if terminated or truncated:
             env.reset()
-            prev_soc = None
+            prev_socs = {name: None for name in battery_names}
 
 
 def test_grid_respects_limits(env):
@@ -221,32 +231,37 @@ def test_grid_respects_limits(env):
 def test_battery_limits_respected(env):
     """
     Actual battery charge/discharge power must be within physical limits.
+    Check EVERY battery component individually.
     """
     env.reset()
+
+    battery_names = [
+        name for name, comp in env.system.components.items() if comp.type == "storage"
+    ]
 
     for _ in range(20):
         action = env.action_space.sample()
         _, _, terminated, truncated, info = env.step(action)
 
-        bat_power = info["battery_power"]
-        comp_results = info["component_results"]["battery_1"]
-        soc = comp_results["soc"]
+        for name in battery_names:
+            comp_results = info["component_results"][name]
+            bat_power = comp_results["power"]
+            soc = comp_results["soc"]
 
-        # Get limits from component
-        battery_comp = env.system.components["battery_1"]
-        max_charge = battery_comp.max_charge_kw
-        max_discharge = battery_comp.max_discharge_kw
+            battery_comp = env.system.components[name]
+            max_charge = battery_comp.max_charge_kw
+            max_discharge = battery_comp.max_discharge_kw
 
-        if bat_power < 0:  # charging
-            assert abs(bat_power) <= max_charge + 1e-6, (
-                f"Charge exceeded max: {abs(bat_power)} > {max_charge}"
-            )
-        elif bat_power > 0:  # discharging
-            assert bat_power <= max_discharge + 1e-6, (
-                f"Discharge exceeded max: {bat_power} > {max_discharge}"
-            )
+            if bat_power < 0:  # charging
+                assert abs(bat_power) <= max_charge + 1e-6, (
+                    f"{name}: Charge exceeded max: {abs(bat_power)} > {max_charge}"
+                )
+            elif bat_power > 0:  # discharging
+                assert bat_power <= max_discharge + 1e-6, (
+                    f"{name}: Discharge exceeded max: {bat_power} > {max_discharge}"
+                )
 
-        assert 0.0 <= soc <= 1.0, f"SOC out of bounds: {soc}"
+            assert 0.0 <= soc <= 1.0, f"{name}: SOC out of bounds: {soc}"
 
         if terminated or truncated:
             env.reset()
