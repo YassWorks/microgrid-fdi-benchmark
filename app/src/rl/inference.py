@@ -9,6 +9,9 @@ import numpy as np
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
+from app.src.rl.wrappers.action_smoothing_wrapper import (
+    MicrogridActionSmoothingWrapper,
+)
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 
@@ -64,7 +67,8 @@ class SacPolicyAdapter:
         """Build the inference pipeline to bind wrappers and normalized vec"""
 
         action_wrapper = MicrogridActionWrapper(env)
-        obs_wrapper = MicrogridObsWrapper(action_wrapper)
+        smoothing_wrapper = MicrogridActionSmoothingWrapper(action_wrapper)
+        obs_wrapper = MicrogridObsWrapper(smoothing_wrapper)
 
         self._action_wrapper = action_wrapper
         self._obs_wrapper = obs_wrapper
