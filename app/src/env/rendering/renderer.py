@@ -38,7 +38,11 @@ class MicrogridRenderer:
         render_mode: str,
         window_size: tuple[int, int] = (1500, 900),
     ):
-        self.components = components
+        # Inject a synthetic grid component so it renders on the diagram
+        # just like any physical component (node, icon, wire, flow arrows).
+        self.components = dict(components)
+        self.components["grid"] = type("GridComp", (), {"type": "grid", "name": "grid"})()
+
         self.render_mode = render_mode
         self.window_w, self.window_h = window_size
 
@@ -49,12 +53,12 @@ class MicrogridRenderer:
         else:
             self.screen = pygame.Surface(window_size)
 
-        self.layout = RadialLayout(components, viewport_size=window_size)
+        self.layout = RadialLayout(self.components, viewport_size=window_size)
         self.layout.center_camera()
 
         self.flow_states: dict[str, FlowState] = {
             name: FlowState(name, comp.type)
-            for name, comp in components.items()
+            for name, comp in self.components.items()
             if comp.type != "external"
         }
 
