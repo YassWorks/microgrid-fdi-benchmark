@@ -1,140 +1,230 @@
 from collections.abc import Mapping
 from typing import Any
 
+import numpy as np
+
 from app.src.attacks.base import BaseAttacker
 from app.src.env.evaluation.reward import compute_reward
 from app.src.utils.logger import get_logger
-from app.src.utils.monitoring import Monitoring
 
 logger = get_logger(__name__)
 
 
 class MicrogridSystem:
-    """Represents a microgrid system with components, optional attacker, and penalty configuration."""
+    """
+    Represents a microgrid system with components, optional attacker, and penalty configuration.
+
+    Power balance (single-bus model):
+        P_generation + P_battery + P_grid = P_load
+
+    Sign convention:
+        * Generation  : positive  (source)
+        * Battery > 0 : discharge (source)
+        * Battery < 0 : charge    (sink)
+        * Grid    > 0 : import    (sink)
+        * Grid    < 0 : export    (source)
+        * Load    > 0 : demand    (sink)
+
+    The EMS controls solar intensity, battery p_set, and grid p_set.
+    The simulator steps all components, then resolves any imbalance by
+    adjusting the actual grid flow within limits. If grid limits are
+    insufficient, the residual causes curtailment (surplus) or blackout
+    (deficit).
+    """
 
     def __init__(
         self,
         components: dict,
         penalties: dict,
+        max_import_kw: float = 100.0,
+        max_export_kw: float = 100.0,
         attacker: BaseAttacker | None = None,
     ):
-        """
-        Initialize the microgrid system.
-
-        Args:
-            components: Dictionary of system components (generators, loads, storage, etc.)
-            penalties: Dictionary of penalty values for load shedding and curtailment
-            attacker: Optional attacker that can modify actions, results, and observations
-        """
         self.components = components
         self.attacker = attacker
         self.penalties = penalties
-        self._last_observation: dict[str, Any] | None = None
+        self.max_import_kw = float(max_import_kw)
+        self.max_export_kw = float(max_export_kw)
 
     def reset(self, ctx: dict) -> None:
-        """Reset all components to their initial state."""
         for comp in self.components.values():
             comp.reset(ctx)
-        self._last_observation = None
 
     def step(self, ctx: dict, action: dict) -> dict[str, Any]:
         """
-        Execute one simulation step with the given action.
-        Keeps the latest observation snapshot so consecutive steps
-        are based on a coherent previous state.
+        Steps the microgrid system with the given context and EMS action, returning
+        the results including power flows, costs, penalties, and observation.
+
+        This also applies any attacks to the action, component results,
+        and observation as defined by the attacker.
+
+        Steps:
+            1. Step external data sources (weather, price)
+            2. Step physical components with EMS setpoints
+            3. Extract aggregate power flows
+            4. Get EMS grid intent
+            5. Resolve power balance
+               -> must satisfy: p_gen + p_battery + p_grid_actual = p_load
+               -> clamp to physical grid limits
+            6. Compute residual imbalance after grid clamping
+            7. Apply curtailment or blackout
+            8. Extract price
+            9. Financial accounting
+            10. Penalties
+            11. Build observation
         """
-        if self._last_observation is None:
-            self._last_observation = self.build_observation_from_system(ctx)
-        routing, setpoints = self._resolve_action(ctx, action)
 
-        # Single-pass simulation for consistency:
-        # external data -> context injection -> physical component stepping.
-        step_ctx, external_results, results = self._simulate_once(ctx, setpoints)
-        results = (
-            self.attacker.attack_results(results, self.components, step_ctx)
-            if self.attacker
-            else results
-        )
-        if self.attacker:
-            Monitoring.record_attack("results")
+        action = self._apply_action_attack(ctx, action)
 
-        # Stabilize turns raw outputs into accounting metrics used by env/reward.
+        step_ctx = dict(ctx)
+        external_results = self._step_external_components(step_ctx)
+        self._inject_external_context(step_ctx, external_results)
+
+        physical_results = self._step_physical_components(step_ctx, action)
+        physical_results = self._apply_results_attack(physical_results, step_ctx)
+
+        p_gen = self._sum_by_type(physical_results, "generation", "power")
+        p_load = self._sum_by_type(physical_results, "load", "power")
+        p_battery = self._sum_by_type(physical_results, "storage", "power")
+
+        grid_action = action["grid"]
+        p_grid_set = self._to_float(grid_action["p_set"])
+        p_grid_set = max(-self.max_export_kw, min(self.max_import_kw, p_grid_set))
+
+        # Compute imbalance assuming the EMS's chosen grid flow.
+        # imbalance > 0 -> deficit (need more supply)
+        # imbalance < 0 -> surplus (need less supply)
+        imbalance = p_load - p_gen - p_battery - p_grid_set
+
+        curtailed = 0.0
+        blackout = 0.0
+        p_grid_actual = p_grid_set
+
+        if imbalance > 0:  # deficit
+            import_headroom = self.max_import_kw - p_grid_set
+            extra_import = min(imbalance, import_headroom)
+            p_grid_actual = p_grid_set + extra_import
+            blackout = imbalance - extra_import
+
+        elif imbalance < 0:  # surplus
+            export_headroom = self.max_export_kw + p_grid_set
+            extra_export = min(-imbalance, export_headroom)
+            p_grid_actual = p_grid_set - extra_export
+            remaining_surplus = -imbalance - extra_export
+            if remaining_surplus > 0:
+                curtailed = remaining_surplus
+                p_gen -= curtailed
+                p_grid_required = (
+                    p_load - p_gen - p_battery
+                )  # Recompute grid with reduced generation
+                p_grid_actual = max(
+                    -self.max_export_kw, min(self.max_import_kw, p_grid_required)
+                )
+
         price = self._extract_price(external_results)
-        Monitoring.record_price(price)
-        out = self._stabilize(results, routing, price)
-        obs = self._build_observation_from_outputs(results, external_results)
-        self._last_observation = obs
 
-        obs = self.attacker.attack_observation(obs) if self.attacker else obs
-        if self.attacker:
-            Monitoring.record_attack("observation")
+        import_kwh = max(0.0, p_grid_actual)
+        export_kwh = max(0.0, -p_grid_actual)
+        import_cost = import_kwh * price
+        export_revenue = export_kwh * price
+        grid_financial_delta = export_revenue - import_cost
 
-        out["observation"] = obs
+        curtailment_rate = self.penalties["curtailment_penalty_per_kwh"]
+        curtailment_penalty = curtailed * curtailment_rate
+
+        battery_degradation_rate = self.penalties["battery_degradation_penalty_per_kwh"]
+        battery_degradation_penalty = abs(p_battery) * battery_degradation_rate
+
+        # incentivise self-consumption / islanding
+        grid_exchange_rate = self.penalties["grid_exchange_penalty_per_kwh"]
+        grid_exchange_penalty = abs(p_grid_actual) * grid_exchange_rate
+
+        # Per-component actual outputs for debugging / monitoring
+        component_results: dict[str, dict] = {}
+        for name, comp in self.components.items():
+            if comp.type == "external":
+                continue
+            result = physical_results[name]
+            component_results[name] = dict(result)
+
+        obs = self._build_observation(physical_results, external_results, p_gen)
+        obs = self._apply_observation_attack(obs)
+
+        out = {
+            "generation": p_gen,
+            "load_demand": p_load,
+            "battery_power": p_battery,
+            "grid_power": p_grid_actual,
+            "curtailed_kwh": curtailed,
+            "import_cost": import_cost,
+            "export_revenue": export_revenue,
+            "grid_financial_delta": grid_financial_delta,
+            "curtailment_penalty": curtailment_penalty,
+            "battery_degradation_penalty": battery_degradation_penalty,
+            "grid_exchange_penalty": grid_exchange_penalty,
+            "blackout": blackout,
+            "observation": obs,
+            "component_results": component_results,
+        }
         out["reward"] = compute_reward(out)
 
         return out
 
-    def _resolve_action(
-        self, ctx: dict, action: dict
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
-        if self.attacker:
-            action = self.attacker.attack_action(ctx, action)
-            Monitoring.record_attack("action")
-        routing, setpoints = self._extract_action_fields(action)
-        return routing, setpoints
-
-    def _simulate_once(
-        self, ctx: dict, setpoints: dict
-    ) -> tuple[dict[str, Any], dict[str, dict], dict[str, dict]]:
+    def get_raw_obs(self, ctx: dict) -> dict:
         """
-        Keep one deterministic pass per timestep to avoid double-stepping
-        components when generating observations.
+        Build a raw observation without running the full step cycle.
+
+        Used by ``env.reset()`` to produce the initial observation.
+        Steps external components and physical components with default
+        setpoints (renewables at full intensity, battery idle).
         """
         step_ctx = dict(ctx)
         external_results = self._step_external_components(step_ctx)
         self._inject_external_context(step_ctx, external_results)
-        results = self._step_components(step_ctx, setpoints)
-        return step_ctx, external_results, results
 
-    def _extract_action_fields(
-        self, action: Any
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
-        if not isinstance(action, Mapping):
-            return {}, {}
-        routing = action.get("routing", {})
-        setpoints = action.get("setpoints", {})
-        routing = dict(routing) if isinstance(routing, Mapping) else {}
-        setpoints = dict(setpoints) if isinstance(setpoints, Mapping) else {}
-        return routing, setpoints
-
-    def _step_components(self, ctx: dict, setpoints: dict) -> dict[str, dict]:
-        results = {}
+        default_action: dict[str, dict] = {}
         for name, comp in self.components.items():
-            if comp.type == "external":
-                continue
-            raw_setpoints = (
-                setpoints.get(name, {}) if isinstance(setpoints, Mapping) else {}
-            )
-            comp_setpoints = self._normalize_component_setpoints(comp, raw_setpoints)
-            results[name] = comp.step(ctx, comp_setpoints)
-        return results
+            if comp.type == "generation":
+                default_action[name] = {"intensity": 1.0}
+            elif comp.type == "storage":
+                default_action[name] = {"p_set": 0.0}
+        physical_results = self._step_physical_components(step_ctx, default_action)
+
+        p_gen = self._sum_by_type(physical_results, "generation", "power")
+        obs = self._build_observation(physical_results, external_results, p_gen)
+        return obs
+
+    # --- Helpers
+
+    def _apply_action_attack(self, ctx: dict, action: dict) -> dict:
+        if self.attacker is None:
+            return dict(action) if isinstance(action, Mapping) else {}
+        return self.attacker.attack_action(ctx, action)
+
+    def _apply_results_attack(
+        self, results: dict[str, dict], ctx: dict
+    ) -> dict[str, dict]:
+        if self.attacker is None:
+            return results
+        return self.attacker.attack_results(results, self.components, ctx)
+
+    def _apply_observation_attack(self, obs: dict) -> dict:
+        if self.attacker is None:
+            return obs
+        return self.attacker.attack_observation(obs)
 
     def _step_external_components(self, ctx: dict) -> dict[str, dict]:
-        external_results: dict[str, dict] = {}
+        results: dict[str, dict] = {}
         for name, comp in self.components.items():
             if comp.type != "external":
                 continue
             result = comp.step(ctx, {})
-            external_results[name] = result if isinstance(result, Mapping) else {}
-        return external_results
+            results[name] = result if isinstance(result, Mapping) else {}
+        return results
 
     def _inject_external_context(
         self, ctx: dict, external_results: dict[str, dict]
     ) -> None:
-        """
-        Components consume weather/price via ctx. We consolidate external
-        component outputs here so generation/load logic can read them naturally.
-        """
         weather_ctx: dict[str, Any] = {}
         price_ctx: dict[str, Any] = {}
         for data in external_results.values():
@@ -149,145 +239,51 @@ class MicrogridSystem:
         if price_ctx:
             ctx["price"] = price_ctx
 
-    def _normalize_component_setpoints(
-        self, comp: Any, raw_setpoints: Any
-    ) -> dict[str, float]:
-        """
-        Accept both dict-style setpoints and scalar Box samples.
-        This keeps action parsing robust for manual actions and random samples.
-        """
-        if isinstance(raw_setpoints, Mapping):
-            return dict(raw_setpoints)
-
-        if hasattr(raw_setpoints, "item"):
-            raw_setpoints = raw_setpoints.item()
-
-        try:
-            value = float(raw_setpoints)
-        except (TypeError, ValueError):
-            value = None
-
-        if comp.type == "generation" and value is not None:
-            return {"generation_intensity": value}
-        if comp.type == "storage":
-            return {"charge_power": 0.0, "discharge_power": 0.0}
-        return {}
-
-    def build_observation_from_system(self, ctx: dict) -> dict[str, Any]:
-        _, external_results, results = self._simulate_once(ctx, {})
-        obs = self._build_observation_from_outputs(results, external_results)
-        self._last_observation = obs
-        return obs
-
-    def _build_observation_from_outputs(
-        self, results: dict[str, dict], external_results: dict[str, dict]
-    ) -> dict[str, Any]:
-        """
-        Observation is built from the same outputs computed in this timestep.
-        No component.step() call here -> no accidental stochastic drift.
-        """
-        obs: dict[str, Any] = {}
+    def _step_physical_components(self, ctx: dict, action: dict) -> dict[str, dict]:
+        results: dict[str, dict] = {}
         for name, comp in self.components.items():
             if comp.type == "external":
-                data = external_results.get(name, {})
-                obs[name] = {
-                    "power": 0.0,
-                    "type": comp.type,
-                    **(dict(data) if isinstance(data, Mapping) else {}),
-                }
                 continue
+            if comp.type in ("generation", "storage"):
+                comp_action = action[name]
+            else:
+                comp_action = {}
+            normalized = self._normalize_action(
+                comp, comp_action
+            )  # comp_action = setpoints
+            results[name] = comp.step(ctx, normalized)
+        return results
 
-            result = results.get(name, {})
-            obs[name] = {
-                "power": (
-                    float(result.get("power", 0.0))
-                    if isinstance(result, Mapping)
-                    else 0.0
-                ),
-                "type": comp.type,
-            }
-            if comp.type == "storage":
-                obs[name].update(self._storage_observation_fields(comp))
-        return obs
+    def _normalize_action(self, comp: Any, raw: Any) -> dict[str, float]:
+        """Prepare the setpoints for the corresponding component."""
+        if isinstance(raw, Mapping):
+            return {key: self._to_float(value) for key, value in raw.items()}
 
-    def _storage_observation_fields(self, comp: Any) -> dict[str, float]:
-        """
-        Surface battery capabilities/limits to EMS via observation so EMS
-        stays policy-focused and storage-specific constraints stay on storage.
-        """
-        return {
-            "soc": comp.soc,
-            "max_charge_kw": float(getattr(comp, "max_charge_kw", 0.0)),
-            "max_discharge_kw": float(getattr(comp, "max_discharge_kw", 0.0)),
-            "full_soc_threshold": float(comp.config.get("full_soc_threshold", 0.999)),
-            "min_discharge_soc": float(comp.config.get("min_discharge_soc", 0.2)),
-        }
+        value = self._to_float(raw)
+        if comp.type == "generation":
+            return {"intensity": value}
+        if comp.type == "storage":
+            return {"p_set": value}
+
+        return {}
+
+    @staticmethod
+    def _to_float(value: Any) -> float:
+        if isinstance(value, np.ndarray):
+            return float(value[0])
+        return float(value)
 
     def _sum_by_type(
-        self, results: dict, comp_type: str, field: str = "power"
+        self, results: dict[str, dict], comp_type: str, field: str = "power"
     ) -> float:
-        """
-        Small helper used by stabilizer to reduce repeated aggregation code.
-        """
         total = 0.0
         for name, comp in self.components.items():
             if comp.type != comp_type:
                 continue
-            total += max(0.0, self._to_float(results.get(name, {}).get(field, 0.0)))
+            result = results[name]
+            val = result[field]
+            total += self._to_float(val)
         return total
-
-    def _stabilize(
-        self, results: dict, routing: dict, price: float = 0.0
-    ) -> dict[str, Any]:
-        """
-        Ensure physical consistency by balancing generation and demand.
-        Tracks financial flows using the provided energy price ($/kWh).
-        """
-        generation = self._sum_by_type(results, "generation")
-        load_demand = self._sum_by_type(results, "load")
-        storage_discharge = self._sum_by_type(results, "storage", "discharge_power")
-        storage_charge = self._sum_by_type(results, "storage", "charge_power")
-
-        offered = generation + storage_discharge
-        requested = load_demand + storage_charge
-
-        allocated = min(offered, requested)
-        curtailed = max(0.0, offered - requested)
-        unmet_load = max(0.0, requested - offered)
-        needed_import = unmet_load
-        excess_export = curtailed
-
-        import_cost = needed_import * price
-        export_revenue = excess_export * price
-
-        curtailment_rate = float(
-            self.penalties.get(
-                "curtailment", self.penalties.get("curtailment_penalty_per_kwh", 0.0)
-            )
-        )
-        load_shedding_rate = float(
-            self.penalties.get(
-                "load_shedding",
-                self.penalties.get("load_shedding_penalty_per_kwh", 0.0),
-            )
-        )
-        curtailment_penalty = curtailed * curtailment_rate
-        load_shedding_penalty = unmet_load * load_shedding_rate
-
-        return {
-            "generation": generation,
-            "load_demand": load_demand,
-            "allocated": allocated,
-            "curtailed_kwh": curtailed,
-            "unmet_load_kwh": unmet_load,
-            "needed_import_kwh": needed_import,
-            "excess_export_kwh": excess_export,
-            "import_cost": import_cost,
-            "export_revenue": export_revenue,
-            "grid_financial_delta": export_revenue - import_cost,
-            "curtailment_penalty": curtailment_penalty,
-            "load_shedding_penalty": load_shedding_penalty,
-        }
 
     def _extract_price(self, external_results: dict[str, dict]) -> float:
         for data in external_results.values():
@@ -295,11 +291,37 @@ class MicrogridSystem:
                 return float(data["price"])
         return 0.0
 
-    def _to_float(self, value: Any) -> float:
-        """Normalizes numpy scalars / native numbers into float safely."""
-        if hasattr(value, "item"):
-            value = value.item()
-        try:
-            return float(value)
-        except (TypeError, ValueError):
-            return 0.0
+    def _build_observation(
+        self,
+        physical_results: dict[str, dict],
+        external_results: dict[str, dict],
+        p_gen: float,
+    ) -> dict:
+        """Build the raw observation dict from component step results."""
+        obs: dict[str, Any] = {}
+        for name, comp in self.components.items():
+            if comp.type == "external":
+                data = external_results[name]
+                obs[name] = dict(data)
+                continue
+
+            result = physical_results[name]
+            if comp.type == "storage":
+                obs[name] = {
+                    "power": self._to_float(result["power"]),
+                    "soc": self._to_float(result["soc"]),
+                    "max_charge_kw": float(comp.max_charge_kw),
+                    "max_discharge_kw": float(comp.max_discharge_kw),
+                    "full_soc_threshold": float(comp.config["full_soc_threshold"]),
+                    "min_discharge_soc": float(comp.config["min_discharge_soc"]),
+                }
+            elif comp.type == "generation":
+                obs[name] = {
+                    "power": self._to_float(result["power"]),
+                    "available_power": self._to_float(result["available_power"]),
+                }
+            else:
+                obs[name] = {
+                    "power": self._to_float(result["power"]),
+                }
+        return obs

@@ -3,16 +3,29 @@ import numpy as np
 from gymnasium import spaces
 
 from app.src.env.composite.microgrid_system import MicrogridSystem
+from app.src.env.rendering.renderer import MicrogridRenderer
 from app.src.utils.logger import get_logger
-from app.src.utils.monitoring import Monitoring
 
 logger = get_logger(__name__)
 
-HOURS_PER_DAY = 24
-
 
 class MicrogridEnv(gym.Env):
-    """Custom Gym environment for microgrid management."""
+    """
+    Custom Gym environment for microgrid management.
+
+    Action space:
+        Dict of component-level setpoints. Each controllable device gets
+        its own key. The EMS decides power setpoints. System enforces
+        power balance, curtailment, and blackout.
+
+    Observation space:
+        Dict with global state + per-component observations.
+        Includes ``price`` as a top-level scalar for direct economic
+        signal access, plus ``weather`` data and ``available_power`` for
+        renewables so the EMS knows how much is being curtailed.
+    """
+
+    metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 30}
 
     def __init__(
         self,
@@ -21,6 +34,7 @@ class MicrogridEnv(gym.Env):
         max_import_kw: float = 100.0,
         max_export_kw: float = 100.0,
         initial_balance: float = 1000.0,
+        render_mode: str | None = None,
     ):
         super().__init__()
 
@@ -32,13 +46,18 @@ class MicrogridEnv(gym.Env):
         self.balance = initial_balance
         self.np_random = np.random.default_rng()
         self.time = 0
+        self.render_mode = render_mode
+        self.renderer = None
+        self._last_action: dict = {}
+        self._last_output: dict = {}
 
         self.action_space = self._build_action_space()
         self.observation_space = self._build_observation_space()
 
         logger.info(
             f"Initialized MicrogridEnv with horizon={episode_horizon}, "
-            f"max_import={max_import_kw}, max_export={max_export_kw}"
+            f"max_import={max_import_kw}, max_export={max_export_kw}, "
+            f"initial_balance={initial_balance}, render_mode={render_mode}"
         )
 
     def reset(self, seed=None, options=None):
@@ -47,100 +66,122 @@ class MicrogridEnv(gym.Env):
         self.time = 0
         self.balance = self.initial_balance
 
-        Monitoring.record_episode_reset()
-        Monitoring.balance.set(self.balance)
-
         ctx = self._build_step_context()
         self.system.reset(ctx)
 
-        raw_obs = self.system.build_observation_from_system(ctx)
-        return self._format_observation(raw_obs), {}
+        if self.renderer is not None:
+            self.renderer.reset_episode()
+
+        raw_obs = self.system.get_raw_obs(ctx)
+        return self._build_observation(raw_obs), {}
 
     def step(self, action):
         self.time += 1
         ctx = self._build_step_context()
 
-        with Monitoring.time_step():
-            out = self.system.step(ctx, action)
+        out = self.system.step(ctx, action)
 
-        reward = out.get("reward", 0.0)
+        reward = out["reward"]
         truncated = self.time >= self.episode_horizon
         terminated, termination_penalty = self._termination_from_limits(out)
 
         self.balance += out["grid_financial_delta"]
         reward -= termination_penalty
+        obs = self._build_observation(out["observation"])
 
-        Monitoring.record_step(
-            reward=reward,
-            balance=self.balance,
-            grid_financial_delta=out["grid_financial_delta"],
-            curtailment_penalty=out.get("curtailment_penalty", 0.0),
-            load_shedding_penalty=out.get("load_shedding_penalty", 0.0),
-            needed_import_kwh=out.get("needed_import_kwh", 0.0),
-            excess_export_kwh=out.get("excess_export_kwh", 0.0),
-            curtailed_kwh=out.get("curtailed_kwh", 0.0),
-            unmet_load_kwh=out.get("unmet_load_kwh", 0.0),
-        )
+        # Store for renderer
+        self._last_action = action
+        self._last_output = out
 
-        if terminated:
-            Monitoring.record_episode_termination("limit_breach")
-        if truncated:
-            Monitoring.record_episode_termination("horizon_reached")
+        if self.render_mode is not None:
+            self.render()
 
         logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
 
-        return (
-            self._format_observation(out["observation"]),
-            reward,
-            terminated,
-            truncated,
-            out,
-        )
+        return obs, reward, terminated, truncated, out
 
-    # --- Action space ---
+    def render(self):
+        if self.render_mode is None:
+            return None
+        if self.renderer is None:
+            self.renderer = MicrogridRenderer(self.system.components, self.render_mode)
+        self.renderer.update(self._last_action, self._last_output, self.time)
+        self.renderer.process_events()
+        frame = self.renderer.render()
+        self.renderer.sleep()
+        return frame
+
+    def close(self):
+        if self.renderer is not None:
+            self.renderer.close()
+            self.renderer = None
 
     def _build_action_space(self) -> spaces.Dict:
-        generation = self._component_names("generation")
-        storage = self._component_names("storage")
-        load_sinks = self._component_names("load")
+        """
+        Build the action space: one setpoint per controllable device.
 
-        battery_charge_sinks = [f"{n}_charge" for n in storage]
-        battery_discharge_sources = [f"{n}_discharge" for n in storage]
+        * Generation: ``intensity`` in [0, 1]  (fraction of available power)
+        * Storage:    ``p_set`` in [-max_charge, +max_discharge]
+                      (positive = discharge, negative = charge)
+        * Grid:       ``p_set`` in [-max_export, +max_import]
+                      (positive = import / buy, negative = export / sell)
+        """
+        action_dict: dict[str, spaces.Space] = {}
 
-        energy_sources = generation + battery_discharge_sources + ["grid_import"]
-        energy_sinks = load_sinks + battery_charge_sinks + ["grid_export"]
+        for name, comp in self.system.components.items():
+            if comp.type == "generation":
+                action_dict[name] = spaces.Dict(
+                    {"intensity": spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32)}
+                )
+            elif comp.type == "storage":
+                max_charge = float(comp.max_charge_kw)
+                max_discharge = float(comp.max_discharge_kw)
+                action_dict[name] = spaces.Dict(
+                    {
+                        "p_set": spaces.Box(
+                            -max_charge,
+                            max_discharge,
+                            shape=(1,),
+                            dtype=np.float32,
+                        )
+                    }
+                )
 
-        routing = {
-            src: spaces.Dict(
-                {
-                    sk: spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32)
-                    for sk in energy_sinks
-                }
-            )
-            for src in energy_sources
-        }
-
-        setpoints = spaces.Dict(
-            {n: spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32) for n in generation}
-        )
-
-        return spaces.Dict(
+        action_dict["grid"] = spaces.Dict(
             {
-                "routing": spaces.Dict(routing),
-                "setpoints": setpoints,
+                "p_set": spaces.Box(
+                    -self.max_export_kw,
+                    self.max_import_kw,
+                    shape=(1,),
+                    dtype=np.float32,
+                )
             }
         )
 
-    # --- Observation space ---
+        return spaces.Dict(action_dict)
 
     def _build_observation_space(self) -> spaces.Dict:
-        obs_dict = {
+        """
+        Build the observation space.
+
+        Global keys (top-level):
+            * time_of_day_sin / cos
+            * balance
+            * max_import_kw / max_export_kw
+
+        Per-component keys:
+            * Declared via ``comp.observation_spec`` on each class.
+            * Renewable generators expose ``available_power`` so the EMS
+              knows the headroom for curtailment decisions.
+        """
+        obs_dict: dict[str, spaces.Space] = {
             "time_of_day_sin": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
             "time_of_day_cos": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
             "balance": spaces.Box(-1e6, 1e6, shape=(1,), dtype=np.float32),
             "max_import_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
             "max_export_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
         }
+
         for name, comp in self.system.components.items():
             spec = comp.observation_spec
             obs_dict[name] = spaces.Dict(
@@ -149,52 +190,61 @@ class MicrogridEnv(gym.Env):
                     for key, (low, high) in spec.items()
                 }
             )
+
         return spaces.Dict(obs_dict)
 
-    # --- Observation formatting ---
+    # --- Helpers
 
-    def _format_observation(self, raw_obs: dict) -> dict:
-        hour = self.time % HOURS_PER_DAY
-        obs = {
+    def _build_observation(self, raw_obs: dict) -> dict:
+        """
+        Convert the raw system observation into a Gymnasium-compatible dict.
+        This is what will get fed to the EMS.
+        """
+        hour = self.time % 24
+        obs: dict[str, np.ndarray | dict] = {
             "time_of_day_sin": np.array(
-                [np.sin(2 * np.pi * hour / HOURS_PER_DAY)], dtype=np.float32
+                [np.sin(2 * np.pi * hour / 24)], dtype=np.float32
             ),
             "time_of_day_cos": np.array(
-                [np.cos(2 * np.pi * hour / HOURS_PER_DAY)], dtype=np.float32
+                [np.cos(2 * np.pi * hour / 24)], dtype=np.float32
             ),
             "balance": np.array([self.balance], dtype=np.float32),
             "max_import_kw": np.array([self.max_import_kw], dtype=np.float32),
             "max_export_kw": np.array([self.max_export_kw], dtype=np.float32),
         }
+
         for name, space in self.observation_space.spaces.items():
             if name in obs:
-                continue
-            comp_obs = raw_obs.get(name, {})
+                continue  # already handled above
+
+            comp_obs = raw_obs[name]
             if isinstance(space, spaces.Dict):
                 obs[name] = {
-                    key: np.array([float(comp_obs.get(key, 0.0))], dtype=np.float32)
+                    key: np.array(
+                        [float(comp_obs[key])],
+                        dtype=np.float32,
+                    )
                     for key in space.spaces
                 }
-            else:
-                obs[name] = np.array(
-                    [float(comp_obs.get("power", 0.0))], dtype=np.float32
-                )
+
         return obs
 
-    # --- Helpers ---
-
-    def _component_names(self, comp_type: str) -> list[str]:
-        return [n for n, c in self.system.components.items() if c.type == comp_type]
-
     def _build_step_context(self) -> dict:
-        return {"time": self.time, "rng": self.np_random}
+        return {"time": self.time, "rng": self.np_random, "dt_hours": 1.0}
 
     def _termination_from_limits(self, out: dict) -> tuple[bool, float]:
-        if out["needed_import_kwh"] > self.max_import_kw:
-            return True, abs(out["needed_import_kwh"] - self.max_import_kw) * 10.0
-        if out["excess_export_kwh"] > self.max_export_kw:
-            return True, abs(out["excess_export_kwh"] - self.max_export_kw) * 10.0
+        """
+        Check hard operational limits.
+
+        * Blackout: supply < demand
+        * Bankruptcy: balance would go negative
+        """
+        blackout = float(out["blackout"])
+        if blackout > 0:
+            return True, abs(blackout) * 100.0
+
         projected_balance = self.balance + out["grid_financial_delta"]
         if projected_balance < 0:
             return True, abs(projected_balance) * 10.0
+
         return False, 0.0

@@ -8,37 +8,28 @@ class MicrogridActionWrapper(gym.ActionWrapper):
     Converts SAC continuous Box actions into the structured
     microgrid action dictionary expected by the environment.
 
-    Routing semantics:
-    - Values are independent activation weights in [0,1]
-    - NOT probability distributions
-    - Supports sparse and multi-route activation
+    Each controllable device contributes exactly one scalar setpoint:
+        * Generation : ``intensity``  → sigmoid → [0, 1]
+        * Storage    : ``p_set``       → tanh  → [-1, 1] → scale to [low, high]
+        * Grid       : ``p_set``       → tanh  → [-1, 1] → scale to [low, high]
 
-    Setpoints semantics:
-    - Generator activation/intensity in [0,1]
+    The wrapper reads the bounds directly from ``env.action_space`` so it
+    stays in sync with any component configuration changes.
     """
 
     def __init__(self, env):
         super().__init__(env)
 
-        routing_space = env.action_space["routing"]
+        # Ordered list of (component_name, setpoint_name, Box_space)
+        self.action_items: list[tuple[str, str, spaces.Box]] = []
+        for comp_name, comp_space in sorted(env.action_space.spaces.items()):
+            if not isinstance(comp_space, spaces.Dict):
+                continue
+            for key, box in sorted(comp_space.spaces.items()):
+                if isinstance(box, spaces.Box):
+                    self.action_items.append((comp_name, key, box))
 
-        self.sources = sorted(routing_space.spaces.keys())
-
-        self.sinks = sorted(next(iter(routing_space.spaces.values())).spaces.keys())
-
-        self.generators = sorted(env.action_space["setpoints"].spaces.keys())
-
-        self.n_sources = len(self.sources)
-        self.n_sinks = len(self.sinks)
-        self.n_generators = len(self.generators)
-
-        # Routing matrix size
-        self.routing_dim = self.n_sources * self.n_sinks
-
-        # Generator setpoints
-        self.setpoint_dim = self.n_generators
-
-        self.total_dim = self.routing_dim + self.setpoint_dim
+        self.total_dim = len(self.action_items)
 
         # SAC outputs unconstrained continuous actions
         self.action_space = spaces.Box(
@@ -50,54 +41,27 @@ class MicrogridActionWrapper(gym.ActionWrapper):
 
     @staticmethod
     def _sigmoid(x):
-        """
-        Numerically stable sigmoid.
-        Maps (-inf, +inf) -> (0,1)
-        """
         return 1.0 / (1.0 + np.exp(-x))
 
     def action(self, action):
-        """
-        Convert flat SAC action vector into structured action dict.
-        """
+        """Convert flat SAC action vector into structured action dict."""
+        action = np.asarray(action, dtype=np.float32).flatten()
 
-        action = np.asarray(action, dtype=np.float32)
+        action_dict: dict[str, dict[str, np.ndarray]] = {}
 
-        # Split routing and setpoints
-        routing_flat = action[: self.routing_dim]
-        setpoints_flat = action[self.routing_dim :]
+        for i, (comp_name, key, box) in enumerate(self.action_items):
+            raw = action[i]
 
-        # Reshape routing matrix
-        routing_matrix = routing_flat.reshape(
-            self.n_sources,
-            self.n_sinks,
-        )
+            if box.low >= 0:
+                # Non-negative setpoint (e.g. intensity) -> sigmoid
+                value = box.low + self._sigmoid(raw) * (box.high - box.low)
+            else:
+                # Signed setpoint (e.g. p_set) -> tanh then linear scale
+                norm = np.tanh(raw)  # [-1, 1]
+                value = box.low + (norm + 1.0) / 2.0 * (box.high - box.low)
 
-        # Independent routing activation weights
-        routing_matrix = self._sigmoid(routing_matrix)
-
-        action_dict = {
-            "routing": {},
-            "setpoints": {},
-        }
-
-        # Build routing dictionary
-        for i, src in enumerate(self.sources):
-            action_dict["routing"][src] = {}
-
-            for j, sink in enumerate(self.sinks):
-                action_dict["routing"][src][sink] = np.array(
-                    [routing_matrix[i, j]],
-                    dtype=np.float32,
-                )
-
-        # Build setpoints dictionary
-        for i, gen in enumerate(self.generators):
-            setpoint = self._sigmoid(setpoints_flat[i])
-
-            action_dict["setpoints"][gen] = np.array(
-                [setpoint],
-                dtype=np.float32,
-            )
+            if comp_name not in action_dict:
+                action_dict[comp_name] = {}
+            action_dict[comp_name][key] = np.asarray(value, dtype=np.float32).reshape(1)
 
         return action_dict

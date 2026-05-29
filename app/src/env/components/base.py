@@ -1,4 +1,5 @@
 class BaseComponent:
+
     observation_spec: dict[str, tuple[float, float]] = {"power": (0, 1e4)}
 
     def __init__(self, name: str, type: str, config: dict | None = None):
@@ -7,7 +8,7 @@ class BaseComponent:
         self.config = config or {}
 
     def reset(self, ctx: dict):
-        # stateless components can use the default lifecycle reset.
+        # stateless components can use the default reset
         return None
 
     def step(self, ctx: dict, setpoints: dict) -> dict:

@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 
 
 class BaseAttacker(ABC):
+
     @abstractmethod
     def attack_action(self, ctx: dict, action: dict) -> dict:
         return action

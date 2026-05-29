@@ -1,25 +1,30 @@
 import numpy as np
 from app.src.env.components.generation.base import BaseSolarGenerationComponent
-from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class SolarProduction(BaseSolarGenerationComponent):
+
+    observation_spec = {
+        "power": (0, 1e4),
+        "available_power": (0, 1e4),
+    }
+
     def __init__(self, name: str, config=None):
         super().__init__(name, config)
 
-    @monitor_component_step("solar")
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        time = ctx.get("time", 0)
-        weather = ctx.get("weather", {})
-        cloud = weather.get("cloud_cover", 0.0)
+        time = ctx["time"]
+        weather = ctx["weather"]
+        cloud = weather["cloud_cover"]
 
         daylight = max(0, np.sin((time - 6) / 12 * np.pi))
-        base_power = self.capacity_kw * daylight * (1 - cloud)
+        available_power = self.capacity_kw * daylight * (1 - cloud)
 
-        intensity = setpoints.get("generation_intensity", 1.0)
+        intensity = float(setpoints["intensity"])
         intensity = float(np.clip(intensity, 0.0, 1.0))
-        power = base_power * intensity
+        power = available_power * intensity
 
-        Monitoring.record_generation(self.name, power)
-
-        return {"power": power}
+        return {
+            "power": power,
+            "available_power": available_power,
+        }

@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "gymnasium>=1.2.3",
+    "gurobipy>=13.0.2",
     "numpy>=2.4.4",
     "prometheus-client>=0.25.0",
     "pydantic-settings>=2.13.1",
@@ -16,6 +17,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "ruff>=0.15.9",
     "stable-baselines3==2.8.0",
+    "pygame==2.6.1",
 ]
 
 [tool.uv.sources]
@@ -27,3 +29,10 @@ torch = [
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore:.*pkg_resources is deprecated as an API.*:UserWarning",
+    "ignore:.*For Box action spaces, we recommend using a symmetric and normalized space.*:UserWarning",
+    "ignore:.*Not able to test alternative render modes due to the environment not having a spec.*:UserWarning",
+]

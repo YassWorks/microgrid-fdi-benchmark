@@ -1,23 +1,28 @@
 import numpy as np
 from app.src.env.components.generation.base import BaseWindGenerationComponent
-from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class WindProduction(BaseWindGenerationComponent):
+
+    observation_spec = {
+        "power": (0, 1e4),
+        "available_power": (0, 1e4),
+    }
+
     def __init__(self, name: str, config=None):
         super().__init__(name, config)
 
-    @monitor_component_step("wind")
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        weather = ctx.get("weather", {})
-        wind_speed = weather.get("wind_speed", 8.0)
+        weather = ctx["weather"]
+        wind_speed = weather["wind_speed"]
 
-        base_power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
+        available_power = self.capacity_kw * np.clip((wind_speed / 12) ** 3, 0, 1)
 
-        intensity = setpoints.get("generation_intensity", 1.0)
+        intensity = float(setpoints["intensity"])
         intensity = float(np.clip(intensity, 0.0, 1.0))
-        power = base_power * intensity
+        power = available_power * intensity
 
-        Monitoring.record_generation(self.name, power)
-
-        return {"power": power}
+        return {
+            "power": power,
+            "available_power": available_power,
+        }

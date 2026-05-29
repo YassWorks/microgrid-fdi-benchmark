@@ -17,4 +17,4 @@ def raw_env() -> MicrogridEnv:
 
 def test_microgrid_env_passes_gymnasium_check(raw_env):
     """Validate that the bare MicrogridEnv conforms to the Gymnasium API."""
-    check_env(raw_env, skip_render_check=True, skip_close_check=True)
+    check_env(raw_env)

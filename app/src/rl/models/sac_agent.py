@@ -1,3 +1,5 @@
+# use `uv run -m app.src.rl.models.sac_agent` in root dir to get the models
+
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from stable_baselines3.common.env_checker import check_env
@@ -5,7 +7,11 @@ from stable_baselines3.common.env_checker import check_env
 from app.src.config.component_registry import load_config
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.microgrid import MicrogridEnv
-from app.src.utils.component_factory import build_components
+from app.src.utils.component_factory import (
+    build_attacker,
+    build_components,
+    build_penalties,
+)
 from app.src.utils.model_saver import save_model, save_normalizer
 from app.src.utils.settings import get_settings
 from app.src.utils.logger import get_logger
@@ -16,18 +22,33 @@ from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 logger = get_logger(__name__)
 settings = get_settings()
 
+try:
+    import tensorboard
+
+    HAS_TENSORBOARD = True
+except ImportError:
+    HAS_TENSORBOARD = False
+    logger.warning("tensorboard not installed; training will proceed without logging.")
+
 
 def make_env():
     conf = load_config()
     comps = build_components(conf)
+    penalties = build_penalties(conf)
+    attacker = build_attacker(conf)
 
-    system = MicrogridSystem(components=comps, penalties={})
+    grid = conf.get("grid", {})
+    system = MicrogridSystem(
+        components=comps,
+        penalties=penalties,
+        max_import_kw=float(grid.get("max_import_kw", 100.0)),
+        max_export_kw=float(grid.get("max_export_kw", 100.0)),
+        attacker=attacker,
+    )
     env = MicrogridEnv(system=system)
 
     env = MicrogridActionWrapper(env)
-    print("Action space:", env.action_space)
     env = MicrogridObsWrapper(env)
-    print("Observation space:", env.observation_space)
 
     return env
 
@@ -56,15 +77,17 @@ def run():
         gamma=0.99,
         tau=0.005,
         ent_coef="auto",
-        tensorboard_log=settings.default_paths["tensorboard"],
+        tensorboard_log=(
+            settings.default_paths["tensorboard"] if HAS_TENSORBOARD else None
+        ),
     )
 
-    model.learn(total_timesteps=10000, progress_bar=True)
+    model.learn(total_timesteps=10000, progress_bar=False)
 
     save_model(model)
     save_normalizer(env)
     logger.info("SAC agent training completed and models saved.")
 
 
-# run setup on startup
-run()
+if __name__ == "__main__":
+    run()

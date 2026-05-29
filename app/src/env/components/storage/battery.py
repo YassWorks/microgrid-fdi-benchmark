@@ -1,31 +1,44 @@
 from app.src.env.components.storage.base import BaseESSComponent
-from app.src.utils.monitoring import Monitoring, monitor_component_step
 
 
 class Battery(BaseESSComponent):
+    """
+    Battery Energy Storage System (BESS).
+
+    The EMS sends a single signed setpoint ``p_set``:
+        * p_set > 0  -> discharge (source)
+        * p_set < 0  -> charge    (sink)
+        * p_set = 0  -> idle
+
+    Physical limits are enforced internally:
+        * Charge  capped by ``max_charge_kw`` and remaining SOC headroom.
+        * Discharge capped by ``max_discharge_kw`` and current SOC.
+    """
+
     def __init__(self, name: str, config=None):
         super().__init__(name=name, config=config)
 
     def reset(self, ctx: dict) -> None:
-        init_soc = self.config.get("init_soc", 0.5)
+        init_soc = self.config["init_soc"]
         self.soc = float(init_soc)
 
-    @monitor_component_step("battery")
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        charge_kw = setpoints.get("charge_power", 0.0)
-        discharge_kw = setpoints.get("discharge_power", 0.0)
+        p_set = float(setpoints["p_set"])
+        dt_hours = float(ctx["dt_hours"])
 
-        dt_hours = ctx.get("dt_hours", 1.0)
+        if p_set > 0:
+            actual_discharge = self.apply_discharge(p_set, dt_hours)
+            actual_charge = 0.0
+        elif p_set < 0:
+            actual_charge = self.apply_charge(-p_set, dt_hours)
+            actual_discharge = 0.0
+        else:
+            actual_charge = actual_discharge = 0.0
 
-        actual_charge = self.apply_charge(charge_kw, dt_hours)
-        actual_discharge = self.apply_discharge(discharge_kw, dt_hours)
-
-        Monitoring.record_battery_soc(self.name, self.soc)
+        net_power = actual_discharge - actual_charge
 
         return {
-            "power": actual_discharge - actual_charge,
-            "charge_power": actual_charge,
-            "discharge_power": actual_discharge,
+            "power": net_power,
             "soc": self.soc,
         }
 
@@ -34,7 +47,7 @@ class Battery(BaseESSComponent):
         if requested_kw == 0:
             return 0.0
 
-        available_room_kwh = (1.0 - self.soc) * self.capacity_kwh
+        available_room_kwh = (self.full_soc_threshold - self.soc) * self.capacity_kwh
         if available_room_kwh <= 0:
             return 0.0
 
@@ -53,7 +66,9 @@ class Battery(BaseESSComponent):
         if requested_kw == 0:
             return 0.0
 
-        available_internal_kwh = self.soc * self.capacity_kwh
+        available_internal_kwh = max(
+            0.0, (self.soc - self.min_discharge_soc)
+        ) * self.capacity_kwh
         if available_internal_kwh <= 0:
             return 0.0
 
