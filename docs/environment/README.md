@@ -202,8 +202,24 @@ File: `app/src/env/components/external/weather.py`
 Base file: `app/src/env/components/ems/base.py`
 
 - `decide(observation) -> action_dict` is the interface.
-- `DeterministicEMS`: rule-based baseline (trusts all data).
 - `RLEMS`: loads a trained SAC policy for setpoint decisions.
+- `DeterministicEMS`: thin wrapper that delegates to a configurable `BaseSolver` strategy.
+
+#### Solver Strategy (OR Baseline)
+
+File: `app/src/solver/myopic_lp.py`
+
+The deterministic EMS uses a **strategy pattern** so solvers can be swapped via config:
+
+- `BaseSolver` defines `solve(observation, component_types) -> dict`.
+- `MyopicLPSolver` (default) builds a fresh Gurobi LP per step:
+  - **Decision vars**: one signed scalar per battery & grid, one intensity `[0,1]` per generator.
+  - **Internal reformulation**: battery and grid signed vars are split into positive/negative parts inside the LP so absolute-value penalties become linear.
+  - **Power balance equality**: `sum(gen) + sum(battery) + grid = total_load`.
+  - **Bankruptcy hard constraint**: `balance - price * grid_import >= 0`.
+  - **Objective**: minimise `price*import + battery_degradation*|P_batt| + grid_exchange*|P_grid| - price*export`.
+  - **Fallback**: if the LP is infeasible (supply deficit or unaffordable import), a greedy safe heuristic is returned instead, and the reason is surfaced as a one-step temporary note in the renderer.
+- The EMS wrapper is fully **adaptive**: it inspects the observation dict and `component_types` to discover any number of generators, batteries, or loads at runtime.
 
 ---
 
@@ -222,6 +238,15 @@ File: `app/src/config/components.yml`
 Schema:
 
 ~~~yaml
+ems:
+  type: rl          # or deterministic
+  config:
+    model_path: models/..._sac_microgrid.zip
+    vec_normalize_path: models/..._vecnormalize.pkl
+
+solver:
+  type: myopic_lp   # strategy for deterministic EMS
+
 components:
   solar_1:
     type: solar
@@ -257,7 +282,7 @@ File: `app/src/utils/component_factory.py`
 - `build_components(config)`: resolves class via registry, instantiates every component.
 - `build_system(config)`: creates `MicrogridSystem` with components, penalties, and grid limits.
 - `build_env(config, render_mode=None)`: creates `MicrogridEnv`.
-- `build_ems(config)`: creates `DeterministicEMS` or `RLEMS` based on YAML.
+- `build_ems(config)`: creates `RLEMS` or `DeterministicEMS` based on YAML. For deterministic mode it also reads the top-level `solver` block and passes penalties.
 
 ---
 
@@ -429,5 +454,10 @@ Primary implementation files:
 - `app/src/config/component_registry.py`
 - `app/src/config/components.yml`
 - `app/src/utils/component_factory.py`
+- `app/src/env/components/ems/deterministic_ems.py`
+- `app/src/env/components/ems/rl_ems.py`
+- `app/src/solver/base.py`
+- `app/src/solver/myopic_lp.py`
 - `app/tests/test_microgrid_env_flow.py`
 - `app/tests/test_rendering.py`
+- `app/tests/test_deterministic_ems.py`
