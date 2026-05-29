@@ -112,4 +112,11 @@ def build_ems(config: dict):
             norm_reward=ems_config.get("norm_reward", False),
         )
 
-    return cls(component_types=component_types)
+    solver_conf = config.get("solver", {})
+    solver_type = solver_conf.get("type", "myopic_lp")
+    penalties = build_penalties(config)
+    return cls(
+        component_types=component_types,
+        solver_type=solver_type,
+        penalties=penalties,
+    )
