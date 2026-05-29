@@ -71,6 +71,9 @@ class MicrogridEnv(gym.Env):
 
         if self.renderer is not None:
             self.renderer.reset_episode()
+            self._last_action = {}
+            self._last_output = {}
+            self.render()
 
         raw_obs = self.system.get_raw_obs(ctx)
         return self._build_observation(raw_obs), {}
@@ -94,18 +97,18 @@ class MicrogridEnv(gym.Env):
         self._last_output = out
 
         if self.render_mode is not None:
-            self.render()
+            self.render(terminated=terminated)
 
         logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
 
         return obs, reward, terminated, truncated, out
 
-    def render(self):
+    def render(self, terminated: bool = False):
         if self.render_mode is None:
             return None
         if self.renderer is None:
             self.renderer = MicrogridRenderer(self.system.components, self.render_mode)
-        self.renderer.update(self._last_action, self._last_output, self.time)
+        self.renderer.update(self._last_action, self._last_output, self.time, self.balance, terminated)
         self.renderer.process_events()
         frame = self.renderer.render()
         self.renderer.sleep()

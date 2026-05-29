@@ -72,7 +72,7 @@ P_generation + P_battery + P_grid = P_load
 - **Battery:** single signed scalar `p_set` in `[-max_charge, +max_discharge]`
 - **Grid:** `p_set` in `[-max_export, +max_import]`
 
-No routing matrix. No explicit source-to-sink paths. The EMS sets operating points; physics resolves the rest.
+The EMS sets operating points; physics resolves the rest.
 
 ### Grid Resolution (Critical Feature)
 

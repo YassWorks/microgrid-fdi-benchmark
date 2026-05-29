@@ -87,6 +87,7 @@ class MicrogridRenderer:
 
         # Alarm state
         self.blackout_flash = 0
+        self.bankrupt_flash = 0
         self.curtailment_nodes: set[str] = set()
         self.flash_alpha = 0
 
@@ -109,18 +110,20 @@ class MicrogridRenderer:
     def reset_episode(self) -> None:
         """Clear per-episode alarm state so a new run starts clean."""
         self.blackout_flash = 0
+        self.bankrupt_flash = 0
         self.curtailment_nodes = set()
         self._last_action = {}
         self._last_output = {}
         # Also release pause so the new episode doesn't start frozen
         self.pause_btn.paused = False
 
-    def update(self, action: dict, out: dict, time: int = 0) -> None:
+    def update(self, action: dict, out: dict, time: int = 0, balance: float = 0.0, terminated: bool = False) -> None:
         """Feed the latest action (EMS request) and step output (actual) into the renderer."""
         self.phase += 1.0
         self._last_action = action
         self._last_output = out
         self.time = time
+        self.balance = balance
 
         # Update external data cache
         self._update_external_data(out)
@@ -137,12 +140,17 @@ class MicrogridRenderer:
                 requested = self._extract_requested(action, name, comp, out)
             state.update(requested, actual)
 
-        # Alarm detection + auto-pause on blackout
+        # Alarm detection + auto-pause on blackout or bankruptcy
         if out.get("blackout", 0.0) > 0:
             self.blackout_flash = 45  # ~1.5s at 30fps
             self.pause_btn.paused = True  # freeze so user can inspect the failure
+        elif terminated:
+            # Episode ended but not from blackout → must be bankruptcy
+            self.bankrupt_flash = 45
+            self.pause_btn.paused = True
         else:
             self.blackout_flash = max(0, self.blackout_flash - 1)
+            self.bankrupt_flash = max(0, self.bankrupt_flash - 1)
 
         self.curtailment_nodes = self._detect_curtailment(out)
 
@@ -185,10 +193,11 @@ class MicrogridRenderer:
                 pygame.time.wait(16)
                 continue
 
-            # Just unpaused — clear lingering blackout flash so it
-            # doesn't leak into the next step / episode
+            # Just unpaused — clear lingering alarm flashes so they
+            # don't leak into the next step / episode
             if was_paused:
                 self.blackout_flash = 0
+                self.bankrupt_flash = 0
                 was_paused = False
 
             elapsed = pygame.time.get_ticks() - start_ticks
@@ -477,6 +486,10 @@ class MicrogridRenderer:
         self.screen.blit(
             self.font.render(price_line, True, COLORS["price"]), (px + 14, y)
         )
+        bal_color = (50, 255, 50) if self.balance >= 0 else (255, 80, 80)
+        bal_line = f"Bal: ${self.balance:,.2f}"
+        bal_text = self.font.render(bal_line, True, bal_color)
+        self.screen.blit(bal_text, (px + pw - bal_text.get_width() - 14, y))
         y += 24
         if self.weather:
             w_line = (
@@ -570,6 +583,15 @@ class MicrogridRenderer:
             overlay.fill((*ALARM_COLORS["blackout"], alpha))
             self.screen.blit(overlay, (0, 0))
             text = self.big_font.render("BLACKOUT", True, (255, 255, 255))
+            tx = (surf_w - text.get_width()) // 2
+            ty = (surf_h - text.get_height()) // 2
+            self.screen.blit(text, (tx, ty))
+        elif self.bankrupt_flash > 0:
+            alpha = int(120 * (self.bankrupt_flash / 45))
+            overlay = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
+            overlay.fill((*ALARM_COLORS["bankrupt"], alpha))
+            self.screen.blit(overlay, (0, 0))
+            text = self.big_font.render("BANKRUPT", True, (0, 0, 0))
             tx = (surf_w - text.get_width()) // 2
             ty = (surf_h - text.get_height()) // 2
             self.screen.blit(text, (tx, ty))
