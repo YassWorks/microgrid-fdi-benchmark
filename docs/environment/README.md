@@ -1,69 +1,82 @@
 # Microgrid Simulation Environment
 
-This document is the implementation-level reference for the microgrid simulation environment under app/src/env.
-It is written to support three use cases:
+Implementation-level reference for the microgrid simulation under `app/src/env`.
 
-- Running and integrating the environment in RL/control experiments.
-- Extending the environment with new components, reward functions, and attacks.
-- Maintaining the codebase with clear contracts, invariants, and data flow assumptions.
+---
 
-## 1) System Overview
+## 1. System Overview
 
-The simulation stack has three layers:
+Three layers:
 
-- Environment API layer: `MicrogridEnv` wraps the simulator with Gymnasium-compatible `reset` and `step`.
-- System orchestration layer: `MicrogridSystem` executes all components, applies optional attacks, computes power flows, and emits aggregate metrics.
-- Component layer: typed components (generation, storage, load, external, EMS) implement `step(ctx) -> dict`.
+- **Environment API:** `MicrogridEnv` wraps the simulator with Gymnasium-compatible `reset` and `step`.
+- **System orchestration:** `MicrogridSystem` executes all components, applies optional attacks, resolves power balance via single-bus physics, and emits aggregate metrics.
+- **Component layer:** typed components (generation, storage, load, external) implement `step(ctx, setpoints) -> dict`.
 
 Execution is synchronous and single-step. At each step:
 
-1. Context is built (`time`, RNG, actions).
-2. Every component is stepped once.
-3. Optional attacker mutates results.
-4. Producer-consumer flows are greedily matched.
-5. Global totals and supply_demand_gap are computed.
+1. Context is built (`time`, RNG, `dt_hours`).
+2. External components (weather, price) step first and inject data into context.
+3. Physical components step with EMS setpoints.
+4. Optional attacker mutates action, results, or observations.
+5. Single-bus power balance is resolved: `gen + battery + grid = load`.
+6. Curtailment or blackout is applied if imbalance persists after grid clamping.
+7. Financial accounting, penalties, and observation are computed.
 
-## 2) Core Classes and Contracts
+---
+
+## 2. Core Classes and Contracts
 
 ### `BaseComponent`
 
 File: `app/src/env/components/base.py`
 
-- Shared interface for every component:
-	- `reset(ctx)` lifecycle hook (default no-op).
-	- `step(ctx) -> dict` mandatory behavior contract.
+- Shared interface: `reset(ctx)` and `step(ctx, setpoints) -> dict`.
 - Holds `name`, `type`, `config`.
+- `observation_spec` declares per-component observation bounds.
 
 ### `MicrogridSystem`
 
 File: `app/src/env/composite/microgrid_system.py`
 
 - Constructor accepts:
-	- `components: dict[str, BaseComponent-like]`
-	- `attacker` object with `attack(results, components, ctx)` (optional)
+  - `components: dict[str, BaseComponent-like]`
+  - `penalties: dict`
+  - `max_import_kw`, `max_export_kw`
+  - `attacker: BaseAttacker | None`
 - `reset(ctx)` propagates to all components.
-- `step(ctx)` returns:
+- `step(ctx, action)` returns:
 
 ~~~python
 {
-		"results": dict[str, dict],
-		"flows": list[dict],
-		"total_generation": float,
-		"total_load": float,
-		"supply_demand_gap": float,
+    "generation": float,
+    "load_demand": float,
+    "battery_power": float,
+    "grid_power": float,
+    "curtailed_kwh": float,
+    "import_cost": float,
+    "export_revenue": float,
+    "grid_financial_delta": float,
+    "curtailment_penalty": float,
+    "battery_degradation_penalty": float,
+    "grid_exchange_penalty": float,
+    "blackout": float,
+    "observation": dict,
+    "component_results": dict[str, dict],
+    "reward": float,
 }
 ~~~
 
-Power sign convention used by aggregation logic:
+**Power sign convention:**
+- Generation: positive (source)
+- Battery > 0: discharge (source); Battery < 0: charge (sink)
+- Grid > 0: import (sink); Grid < 0: export (source)
+- Load: always positive (sink)
 
-- Positive `power`: producer/exporting component.
-- Negative `power`: consumer/importing component.
-
-Aggregate definitions:
-
-- `total_generation = sum(power_i for power_i > 0)`
-- `total_load = sum(-power_i for power_i < 0)`
-- `supply_demand_gap = total_generation - total_load`
+**Grid resolution logic:**
+1. Compute `imbalance = load - gen - battery - grid_set`
+2. Deficit: increase import up to `max_import`. Residual = blackout.
+3. Surplus: increase export up to `max_export`. Residual = curtailment.
+4. The actual `grid_power` may differ from the EMS's `grid_set`.
 
 ### `MicrogridEnv`
 
@@ -71,428 +84,277 @@ File: `app/src/env/microgrid.py`
 
 Implements Gymnasium `Env` with:
 
-- `action_space = spaces.Dict({component_name: Box(-1, 1, shape=(1,), dtype=float32)})`
-- `observation_space = spaces.Dict({supply_demand_gap, total_generation, total_load})`
-- `step(action)` returns `(obs, reward, done, truncated, info)`
-	- `reward` comes from `get_simple_reward(out)`.
-	- `done` when `time >= episode_horizon`.
-	- `truncated` is always `False` currently.
-	- `info` is full `MicrogridSystem.step` output.
+- `metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 30}`
+- `action_space = spaces.Dict({component_name: spaces.Dict({"intensity": Box(...)})})` for generation, `{"p_set": Box(...)}` for storage and grid.
+- `observation_space = spaces.Dict({global_keys} | {per_component_keys})`
+- `step(action)` returns `(obs, reward, terminated, truncated, info)`
+  - `reward` comes from `compute_reward(out)`.
+  - `terminated` on blackout or bankruptcy.
+  - `truncated` when `time >= episode_horizon`.
+  - `info` is full `MicrogridSystem.step` output.
 
-Important detail: The environment currently exposes action dimensions for all components (including uncontrollable ones), because spaces are built from `system.components.keys()`.
+**Rendering:**
+- `render_mode="human"` opens a Pygame window with live radial diagram.
+- `render_mode="rgb_array"` returns `np.ndarray[H, W, 3]` per frame.
+- Camera supports pan (left-drag), zoom (mouse wheel), and speed control (slider).
 
 ### Reward
 
-File: `app/src/env/evaluation/simple_reward.py`
+File: `app/src/env/evaluation/reward.py`
 
-Current reward is:
+~~~python
+reward = (
+    grid_financial_delta
+    - curtailment_penalty
+    - battery_degradation_penalty
+    - grid_exchange_penalty
+)
+~~~
 
-$$
-r_t = -|\text{supply_demand_gap}_t|
-$$
+- `grid_financial_delta = export_revenue - import_cost`
+- `curtailment_penalty`: cost of wasted renewable energy
+- `battery_degradation_penalty`: `abs(p_battery) * rate`
+- `grid_exchange_penalty`: `abs(p_grid) * rate` (incentivizes islanding)
 
-This penalizes net imsupply_demand_gap without explicit cost, emissions, or critical-load penalties.
+---
 
-## 3) Component Taxonomy and Runtime Behavior
+## 3. Component Taxonomy
 
-## 3.1 Generation
+### 3.1 Generation
 
 Base file: `app/src/env/components/generation/base.py`
 
-- `BaseGenerationComponent` stores:
-	- `on` toggle state
-	- `capacity_kw`
-- Control helpers: `enable`, `disable`, `toggle`
+- `BaseGenerationComponent` stores `capacity_kw`.
+- Action: `intensity` in `[0, 1]` (fraction of available power).
 
-Implemented components:
-
-### SolarProduction
+#### SolarProduction
 
 File: `app/src/env/components/generation/solar.py`
 
-- Daylight profile:
+~~~
+daylight = max(0, sin((time - 6) / 12 * pi))
+available = capacity_kw * daylight * (1 - cloud_cover)
+actual_power = available * intensity
+~~~
 
-$$
-	ext{daylight}(t)=\max\left(0,\sin\left(\frac{(t-6)\pi}{12}\right)\right)
-$$
-
-- Output:
-
-$$
-P_{solar}=capacity\_kw \cdot daylight \cdot (1-cloud)
-$$
-
-- Reads `cloud` from context (default `0.0`).
-
-### WindProduction
+#### WindProduction
 
 File: `app/src/env/components/generation/wind.py`
 
-- Cubic curve with clipping:
+~~~
+available = capacity_kw * clip((wind_speed / 12)^3, 0, 1)
+actual_power = available * intensity
+~~~
 
-$$
-P_{wind}=capacity\_kw\cdot clip\left(\left(\frac{v}{12}\right)^3, 0, 1\right)
-$$
-
-- Reads `wind_speed` from context (or component config fallback).
-
-### CHPProduction
-
-File: `app/src/env/components/generation/chp.py`
-
-- Action-scaled dispatch:
-
-$$
-P_{chp}=a_{chp}\cdot capacity\_kw
-$$
-
-- Reads action from `ctx["action"][name]`.
-- Returns `clean=False`.
-
-## 3.2 Storage
+### 3.2 Storage
 
 Base file: `app/src/env/components/storage/base.py`
 
-- Validates configuration:
-	- `capacity_kwh > 0`
-	- `efficiency in (0, 1]`
-	- `max_charge_kw >= 0`
-	- `max_discharge_kw >= 0`
-	- `init_soc in [0,1]`
-- Exposes utility methods for clamping and timestep validation.
+Validates: `capacity_kwh > 0`, `efficiency in (0,1]`, `max_charge_kw >= 0`, `max_discharge_kw >= 0`, `init_soc in [0,1]`.
 
-### Battery
+#### Battery
 
 File: `app/src/env/components/storage/battery.py`
 
-Action semantics in `step`:
+- Action: single signed scalar `p_set`.
+  - `p_set > 0`: discharge (source)
+  - `p_set < 0`: charge (sink)
+  - `p_set == 0`: idle
+- Physical limits enforced:
+  - Power clipped to `[-max_charge_kw, +max_discharge_kw]`.
+  - Charge capped by remaining SOC headroom (`full_soc_threshold`).
+  - Discharge capped by current SOC above `min_discharge_soc`.
+  - Round-trip efficiency applied to stored/withdrawn energy.
+- Returns: `{"power": actual_net_power, "soc": current_soc}`
 
-- `action > 0`: discharge, returned `power > 0`
-- `action < 0`: charge, returned `power < 0`
-- `action == 0`: idle
-
-Physical model details:
-
-- Charging uses efficiency on stored energy.
-- Discharging uses efficiency on delivered output.
-- Returned power is actual realized power after clipping by:
-	- power limits
-	- available capacity/headroom
-	- SOC bounds
-
-State reset:
-
-- `reset` restores SOC to `config["init_soc"]` (default `0.5`).
-
-## 3.3 Loads
+### 3.3 Load
 
 Base file: `app/src/env/components/load/base.py`
 
-- `BaseLoadComponent` carries `is_critical` property.
+#### LoadComponent
 
-Implemented loads:
+File: `app/src/env/components/load/load.py`
 
-### CriticalLoadComponent
+- Uncontrollable. Demand is purely a function of time + Gaussian noise.
+- Base load with morning, afternoon, and evening peaks.
+- Returns: `{"power": demand_kW}`
 
-File: `app/src/env/components/load/critical_load.py`
-
-- Synthetic demand with morning and evening peaks + Gaussian noise.
-- Always returns negative `power` and `is_critical=True`.
-
-### FlexibleLoadComponent
-
-File: `app/src/env/components/load/flexible_load.py`
-
-- Synthetic demand with afternoon peak + Gaussian noise.
-- Always returns negative `power` and `is_critical=False`.
-
-## 3.4 External Data
+### 3.4 External Data
 
 Base file: `app/src/env/components/external/base.py`
 
-### PriceData
+#### PriceData
 
 File: `app/src/env/components/external/pricing.py`
 
-- Synthetic TOU-like price with peak amplification around evening hours and random noise.
-- Returns data in result dict, with `power=0.0`.
+- Synthetic TOU-like price with evening peak amplification.
+- Returns: `{"price": $/kWh}`
 
-### WeatherData
+#### WeatherData
 
 File: `app/src/env/components/external/weather.py`
 
-- Generates synthetic temperature, cloud cover, wind speed.
-- Returns `cloud_cover` and `wind_speed` fields (plus temperature), with `power=0.0`.
+- Generates `temperature`, `cloud_cover`, `wind_speed`.
+- Injected into context for generation components.
 
-## 3.5 EMS
+### 3.5 EMS
 
-Files:
+Base file: `app/src/env/components/ems/base.py`
 
-- `app/src/env/components/ems/base.py`
-- `app/src/env/components/ems/determinisitc_ems.py`
+- `decide(observation) -> action_dict` is the interface.
+- `DeterministicEMS`: rule-based baseline (trusts all data).
+- `RLEMS`: loads a trained SAC policy for setpoint decisions.
 
-`DeterministicEMS` currently emits metadata only (`power=0.0`) and no direct dispatch logic.
+---
 
-## 4) Configuration and Factory Pipeline
+## 4. Configuration and Factory Pipeline
 
 ### Registry
 
-File: `app/src/config/component_registery.py`
+File: `app/src/config/component_registry.py`
 
-- Maps logical type keys (`solar`, `battery`, `critical_load`, etc.) to classes.
+- Maps logical type keys (`solar`, `battery`, `load`, etc.) to classes.
 
 ### YAML spec
 
 File: `app/src/config/components.yml`
 
-Schema pattern:
+Schema:
 
 ~~~yaml
 components:
-	component_name:
-		type: solar                # or class_path
-		controllable: false
-		action: 0.0                # optional; used if controllable
-		config:
-			capacity_kw: 100
+  solar_1:
+    type: solar
+    config:
+      capacity_kw: 100
+  battery_1:
+    type: battery
+    config:
+      capacity_kwh: 100
+      init_soc: 0.5
+      max_charge_kw: 20
+      max_discharge_kw: 20
+      efficiency: 0.95
+  load_1:
+    type: load
+    config: {}
+
+grid:
+  max_import_kw: 100
+  max_export_kw: 100
+  initial_balance: 1000.0
+
+penalties:
+  curtailment_penalty_per_kwh: 0.1
+  battery_degradation_penalty_per_kwh: 0.05
+  grid_exchange_penalty_per_kwh: 0.02
 ~~~
 
 ### Build process
 
 File: `app/src/utils/component_factory.py`
 
-- `build_components_and_action(config)`:
-	- resolves class via explicit `class_path` or type registry
-	- instantiates every component with `(name, config)`
-	- collects initial action vectors for controllable components as `np.float32` arrays
+- `build_components(config)`: resolves class via registry, instantiates every component.
+- `build_system(config)`: creates `MicrogridSystem` with components, penalties, and grid limits.
+- `build_env(config, render_mode=None)`: creates `MicrogridEnv`.
+- `build_ems(config)`: creates `DeterministicEMS` or `RLEMS` based on YAML.
 
-## 5) Data Flow and Step Semantics
+---
 
-At each environment step:
+## 5. Data Flow at Each Step
 
-1. `MicrogridEnv.step` increments `time`.
-2. Action arrays are converted to scalar floats.
-3. Context is created:
+1. `MicrogridEnv.step(action)` increments `time`.
+2. Action dict is forwarded to `MicrogridSystem.step(ctx, action)`.
+3. External components step → weather/price injected into `ctx`.
+4. Physical components step with EMS setpoints → raw results.
+5. Attacker mutates results (optional).
+6. Aggregates computed: `p_gen`, `p_load`, `p_battery`.
+7. Grid setpoint extracted from action; imbalance resolved.
+8. Curtailment or blackout applied.
+9. Financial accounting: import cost, export revenue, penalties.
+10. Observation built from all component outputs.
+11. Attacker mutates observation (optional).
+12. Reward computed from financials and penalties.
+13. Termination checked (blackout / bankruptcy).
 
-~~~python
-ctx = {
-		"time": self.time,
-		"rng": self.np_random,
-		"action": action_dict,
-}
-~~~
+---
 
-4. `MicrogridSystem.step(ctx)` gathers per-component outputs.
-5. Optional attacker mutates outputs.
-6. Flows are computed by greedily matching producer and consumer pools.
-7. Aggregates are computed and transformed into observation + reward.
+## 6. Rendering System
 
-### Flow matching algorithm
+File: `app/src/env/rendering/renderer.py`
 
-`_compute_flows` uses a simple greedy bipartite matching by iteration order:
+Live visualization features:
 
-- Build `producers[name] = positive_power`
-- Build `consumers[name] = abs(negative_power)`
-- For each producer and consumer pair:
-	- `flow = min(producer_remaining, consumer_remaining)`
-	- append flow if positive
-	- decrement residuals
+- **Radial layout:** Auto-scales ring radius with component count to prevent overlaps.
+- **Central bus node:** White square labeled "BUS".
+- **Component nodes:** Color-coded (gold=solar, cyan=wind, green=battery, red=load, purple=grid).
+- **Bidirectional flows:** Colored arrows traveling along wires, size proportional to `|power|`.
+- **Requested vs. actual:** Amber dashed line parallel to actual solid line when EMS intent is overridden.
+- **EMS panel:** Top-right HUD listing per-component setpoints vs. realized power with mini gauge bars.
+- **Legend:** Top-left explaining wire styles.
+- **Controls:** Left-drag pan, scroll zoom (mouse-centered), speed slider, pause/play.
+- **Alarms:** Curtailment pulses amber; blackout triggers red flash and auto-pause.
 
-This is deterministic for fixed dict iteration order, and intentionally simple for interpretability.
+---
 
-## 6) Mermaid Class Diagram
+## 7. End-to-End Usage
 
-~~~mermaid
-classDiagram
-		class BaseComponent {
-				+str name
-				+str type
-				+dict config
-				+reset(ctx)
-				+step(ctx) dict
-		}
-
-		class BaseGenerationComponent {
-				+bool on
-				+float capacity_kw
-				+toggle()
-				+enable()
-				+disable()
-		}
-		class BaseSolarGenerationComponent
-		class BaseWindGenerationComponent
-		class BaseCHPGenerationComponent
-		class SolarProduction
-		class WindProduction
-		class CHPProduction
-
-		class BaseLoadComponent {
-				+bool is_critical
-		}
-		class CriticalLoadComponent
-		class FlexibleLoadComponent
-
-		class BaseESSComponent {
-				+float capacity_kwh
-				+float soc
-				+float efficiency
-				+float max_charge_kw
-				+float max_discharge_kw
-				+charge(requested_kw, dt_hours) float
-				+discharge(requested_kw, dt_hours) float
-				+soc_kwh() float
-		}
-		class Battery
-
-		class BaseExternalDataComponent
-		class BasePriceDataComponent
-		class BaseWeatherDataComponent
-		class PriceData
-		class WeatherData
-
-		class BaseEMSComponent
-		class DeterministicEMS
-
-		class MicrogridSystem {
-				+dict components
-				+attacker
-				+reset(ctx)
-				+step(ctx) dict
-				-_compute_flows(results) list
-		}
-
-		class MicrogridEnv {
-				+MicrogridSystem system
-				+int episode_horizon
-				+int time
-				+action_space
-				+observation_space
-				+reset(seed, options)
-				+step(action)
-				-_ctx(action) dict
-				-_obs(out) dict
-		}
-
-		class RewardFunction {
-				+get_simple_reward(out) float
-		}
-
-		BaseComponent <|-- BaseGenerationComponent
-		BaseGenerationComponent <|-- BaseSolarGenerationComponent
-		BaseGenerationComponent <|-- BaseWindGenerationComponent
-		BaseGenerationComponent <|-- BaseCHPGenerationComponent
-		BaseSolarGenerationComponent <|-- SolarProduction
-		BaseWindGenerationComponent <|-- WindProduction
-		BaseCHPGenerationComponent <|-- CHPProduction
-
-		BaseComponent <|-- BaseLoadComponent
-		BaseLoadComponent <|-- CriticalLoadComponent
-		BaseLoadComponent <|-- FlexibleLoadComponent
-
-		BaseComponent <|-- BaseESSComponent
-		BaseESSComponent <|-- Battery
-
-		BaseComponent <|-- BaseExternalDataComponent
-		BaseExternalDataComponent <|-- BasePriceDataComponent
-		BaseExternalDataComponent <|-- BaseWeatherDataComponent
-		BasePriceDataComponent <|-- PriceData
-		BaseWeatherDataComponent <|-- WeatherData
-
-		BaseComponent <|-- BaseEMSComponent
-		BaseEMSComponent <|-- DeterministicEMS
-
-		MicrogridSystem *-- BaseComponent : manages
-		MicrogridEnv *-- MicrogridSystem : wraps
-		MicrogridEnv ..> RewardFunction : uses
-~~~
-
-## 7) End-to-End Usage Examples
-
-### Example A: Minimal manual assembly
+### Minimal manual assembly
 
 ~~~python
-import numpy as np
-
 from app.src.env.microgrid import MicrogridEnv
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.components.generation.solar import SolarProduction
 from app.src.env.components.storage.battery import Battery
-from app.src.env.components.load.critical_load import CriticalLoadComponent
+from app.src.env.components.load.load import LoadComponent
 
 components = {
-		"solar_1": SolarProduction("solar_1", {"capacity_kw": 80}),
-		"battery_1": Battery(
-				"battery_1",
-				{
-						"capacity_kwh": 120,
-						"init_soc": 0.5,
-						"max_charge_kw": 20,
-						"max_discharge_kw": 20,
-						"efficiency": 0.95,
-				},
-		),
-		"load": CriticalLoadComponent("load", {}),
+    "solar_1": SolarProduction("solar_1", {"capacity_kw": 80}),
+    "battery_1": Battery("battery_1", {
+        "capacity_kwh": 120,
+        "init_soc": 0.5,
+        "max_charge_kw": 20,
+        "max_discharge_kw": 20,
+        "efficiency": 0.95,
+    }),
+    "load_1": LoadComponent("load_1", {}),
 }
 
-system = MicrogridSystem(components)
+system = MicrogridSystem(
+    components=components,
+    penalties={"curtailment_penalty_per_kwh": 0.1},
+)
 env = MicrogridEnv(system=system, episode_horizon=24)
 
 obs, info = env.reset(seed=7)
-
-action = {
-		"solar_1": np.array([0.0], dtype=np.float32),
-		"battery_1": np.array([0.3], dtype=np.float32),  # discharge
-		"load": np.array([0.0], dtype=np.float32),
-}
-
-next_obs, reward, done, truncated, info = env.step(action)
-print(next_obs, reward, done, truncated)
+action = env.action_space.sample()
+obs, reward, terminated, truncated, info = env.step(action)
 ~~~
 
-### Example B: Build from configuration
+### Build from configuration
 
 ~~~python
-import yaml
+from app.src.config.component_registry import load_config
+from app.src.utils.component_factory import build_env
 
-from app.src.env.composite.microgrid_system import MicrogridSystem
-from app.src.env.microgrid import MicrogridEnv
-from app.src.utils.component_factory import build_components_and_action
-
-with open("app/src/config/components.yml", "r", encoding="utf-8") as f:
-		cfg = yaml.safe_load(f)
-
-components, default_action = build_components_and_action(cfg)
-
-system = MicrogridSystem(components)
-env = MicrogridEnv(system, episode_horizon=100)
+config = load_config()
+env = build_env(config, render_mode="human")
 
 obs, _ = env.reset(seed=123)
-obs, reward, done, truncated, info = env.step(default_action)
+for _ in range(100):
+    action = env.action_space.sample()
+    obs, reward, terminated, truncated, info = env.step(action)
+    if terminated or truncated:
+        break
 ~~~
 
-### Example C: Multi-step loop with random policy
+---
 
-~~~python
-obs, _ = env.reset(seed=11)
-episode_return = 0.0
+## 8. Writing New Components
 
-for _ in range(env.episode_horizon):
-		action = env.action_space.sample()
-		obs, reward, done, truncated, info = env.step(action)
-		episode_return += reward
-		if done or truncated:
-				break
-
-print("return:", episode_return)
-~~~
-
-## 8) Writing New Components
-
-To add a new component type safely:
-
-1. Subclass the relevant base class and implement `step(ctx) -> dict`.
-2. Ensure power sign convention is respected.
-3. Return a stable output schema (at least `power` and `source`).
+1. Subclass the relevant base class and implement `step(ctx, setpoints) -> dict`.
+2. Respect power sign convention.
+3. Return a stable output schema (at least `power`).
 4. Register type in `COMPONENT_REGISTRY`.
 5. Add config entry in `components.yml`.
 6. Add tests.
@@ -504,71 +366,68 @@ from app.src.env.components.base import BaseComponent
 
 
 class MyComponent(BaseComponent):
-		def __init__(self, name: str, config=None):
-				super().__init__(name=name, type="custom", config=config)
+    def __init__(self, name: str, config=None):
+        super().__init__(name=name, type="custom", config=config)
 
-		def step(self, ctx: dict) -> dict:
-				action = ctx.get("action", {}).get(self.name, 0.0)
-				power = float(action)  # follow sign convention
-				return {
-						"power": power,
-						"source": self.name,
-						"meta": "optional",
-				}
+    def step(self, ctx: dict, setpoints: dict) -> dict:
+        power = 0.0  # follow sign convention
+        return {"power": power}
 ~~~
 
-## 9) Testing and Validation Guidance
+---
+
+## 9. Testing
 
 Current tests:
 
-- `app/tests/test_env.py`
-	- validates Gymnasium compatibility (`check_env`)
-	- checks reset/step signatures
-	- validates horizon termination
-- `app/tests/test_battery.py`
-	- validates clipping, SOC transitions, timestep guardrails, and battery step sign behavior
+- `app/tests/test_env_check.py`: Gymnasium API compliance (`check_env`).
+- `app/tests/test_microgrid_env_flow.py`: Physics invariants:
+  - Power balance holds every step.
+  - Battery SOC moves correctly with charge/discharge.
+  - Grid respects `[-max_export, +max_import]`.
+  - Battery power within individual component limits.
+  - Observation matches info aggregates.
+- `app/tests/test_rendering.py`: Rendering tests:
+  - Layout math (no overlaps, auto-scaling).
+  - Flow animation (arrows, dashed lines).
+  - Widget logic (slider, pause button).
+  - Data extraction (numpy array handling, price parsing).
+  - End-to-end RGB frame generation.
 
-Recommended additional tests for maintainability:
+Run all:
 
-- Deterministic seeded trajectory snapshots for full system outputs.
-- Flow allocation tests for order sensitivity and conservation.
-- Integration tests where weather/price are consumed by policy or component logic.
-- Attacker hook tests (mutation integrity, schema preservation).
+~~~bash
+uv run pytest -q
+~~~
 
-## 10) Known Behavioral Notes
+---
 
-- Weather component outputs `cloud_cover`, while `SolarProduction` reads `cloud` from context.
-	- If you want weather-driven solar behavior, inject `cloud` explicitly into context or align field naming.
-- The reward function is intentionally minimal and may be insufficient for cost-aware or resilience-focused control objectives.
+## 10. Known Behavioral Notes
 
-## 11) Internal References
+- `grid_power` in info may differ from the EMS's requested `grid.p_set` because the imbalance resolver overrides it.
+- Blackout terminates the episode immediately with a large penalty.
+- Battery discharge is physically blocked when `SOC <= min_discharge_soc`, even if the EMS requests it.
+- Generation curtailment occurs when surplus exceeds `max_export + battery charge headroom`.
+
+---
+
+## 11. Internal References
 
 Primary implementation files:
 
 - `app/src/env/microgrid.py`
 - `app/src/env/composite/microgrid_system.py`
 - `app/src/env/components/base.py`
-- `app/src/env/components/generation/base.py`
 - `app/src/env/components/generation/solar.py`
 - `app/src/env/components/generation/wind.py`
-- `app/src/env/components/generation/chp.py`
-- `app/src/env/components/storage/base.py`
 - `app/src/env/components/storage/battery.py`
-- `app/src/env/components/load/base.py`
-- `app/src/env/components/load/critical_load.py`
-- `app/src/env/components/load/flexible_load.py`
-- `app/src/env/components/external/base.py`
+- `app/src/env/components/load/load.py`
 - `app/src/env/components/external/pricing.py`
 - `app/src/env/components/external/weather.py`
-- `app/src/env/components/ems/base.py`
-- `app/src/env/components/ems/determinisitc_ems.py`
-- `app/src/env/evaluation/simple_reward.py`
-- `app/src/config/component_registery.py`
+- `app/src/env/evaluation/reward.py`
+- `app/src/env/rendering/renderer.py`
+- `app/src/config/component_registry.py`
 - `app/src/config/components.yml`
 - `app/src/utils/component_factory.py`
-- `app/tests/test_env.py`
-- `app/tests/test_battery.py`
-
-Additional domain reading list:
-
-- `docs/resources.md`
+- `app/tests/test_microgrid_env_flow.py`
+- `app/tests/test_rendering.py`
