@@ -1,10 +1,13 @@
 ems:
-  type: rl
+  type: deterministic
   config:
-    model_path: models/20260529114920_sac_microgrid.zip
-    vec_normalize_path: models/20260529114920_vecnormalize.pkl
+    model_path: models/20260529225232_sac_microgrid.zip
+    vec_normalize_path: models/20260529225232_vecnormalize.pkl
     env_training: False
     norm_reward: False
+
+solver:
+  type: myopic_lp
 
 components:
   solar_1:
@@ -15,24 +18,24 @@ components:
   solar_2:
     type: solar
     config:
-      capacity_kw: 220
+      capacity_kw: 150
 
   wind_1:
     type: wind
     config:
-      capacity_kw: 80
+      capacity_kw: 60
       wind_speed: 10
 
   wind_2:
     type: wind
     config:
-      capacity_kw: 80
+      capacity_kw: 60
       wind_speed: 10
 
   wind_3:
     type: wind
     config:
-      capacity_kw: 80
+      capacity_kw: 60
       wind_speed: 10
 
   load_1:
@@ -58,10 +61,10 @@ components:
   battery_1:
     type: battery
     config:
-      capacity_kwh: 100
+      capacity_kwh: 150
       init_soc: 0.5
-      max_charge_kw: 20
-      max_discharge_kw: 20
+      max_charge_kw: 75
+      max_discharge_kw: 75
       efficiency: 0.95
       full_soc_threshold: 0.999
       min_discharge_soc: 0.2
@@ -69,10 +72,10 @@ components:
   battery_2:
     type: battery
     config:
-      capacity_kwh: 300
+      capacity_kwh: 250
       init_soc: 0.5
-      max_charge_kw: 20
-      max_discharge_kw: 20
+      max_charge_kw: 125
+      max_discharge_kw: 125
       efficiency: 0.95
       full_soc_threshold: 0.999
       min_discharge_soc: 0.2
@@ -80,10 +83,10 @@ components:
   battery_3:
     type: battery
     config:
-      capacity_kwh: 1000
+      capacity_kwh: 200
       init_soc: 0.5
-      max_charge_kw: 20
-      max_discharge_kw: 20
+      max_charge_kw: 50
+      max_discharge_kw: 50
       efficiency: 0.95
       full_soc_threshold: 0.999
       min_discharge_soc: 0.2
@@ -97,7 +100,7 @@ components:
     config: {}
 
 grid:
-  max_import_kw: 100
+  max_import_kw: 120
   max_export_kw: 100
   initial_balance: 1000.0
 
