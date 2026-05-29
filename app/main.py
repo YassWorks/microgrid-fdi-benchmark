@@ -30,9 +30,9 @@ def main() -> None:
         while True:
             action = ems.decide(obs)
             obs, _, terminated, truncated, info = env.step(action)
-            print("Episode {} Iteration {}".format(episode + 1, i))
-            print(json.dumps(info, indent=2))
-            print("--------------------------------------------\n")
+            # print("Episode {} Iteration {}".format(episode + 1, i))
+            # print(json.dumps(info, indent=2))
+            # print("--------------------------------------------\n")
             i += 1
             if terminated or truncated:
                 print("Episode {} ended after {} timesteps".format(episode + 1, i))

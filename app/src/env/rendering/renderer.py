@@ -58,10 +58,16 @@ class MicrogridRenderer:
             if comp.type != "external"
         }
 
-        # Fonts — scaled up for readability
-        self.font = pygame.font.SysFont("monospace", 18)
-        self.title_font = pygame.font.SysFont("monospace", 24, bold=True)
-        self.big_font = pygame.font.SysFont("monospace", 32, bold=True)
+        # Fonts — base sizes; actual render size scales with zoom
+        self._font_cache: dict[int, pygame.font.Font] = {}
+        self._base_font_size = 18
+        self._base_title_size = 24
+        self._base_big_size = 32
+
+        # Keep font aliases for widgets / panel drawing
+        self.font = self._get_font(self._base_font_size)
+        self.title_font = self._get_font(self._base_title_size)
+        self.big_font = self._get_font(self._base_big_size)
 
         # Animation phase (increments each frame)
         self.phase = 0.0
@@ -230,6 +236,17 @@ class MicrogridRenderer:
         pygame.quit()
 
     # ------------------------------------------------------------------
+    # Font cache (zoom-aware)
+    # ------------------------------------------------------------------
+
+    def _get_font(self, base_size: int) -> pygame.font.Font:
+        """Return a font scaled by current zoom, caching by size."""
+        scaled = max(8, min(48, int(base_size * self.layout.zoom)))
+        if scaled not in self._font_cache:
+            self._font_cache[scaled] = pygame.font.SysFont("monospace", scaled)
+        return self._font_cache[scaled]
+
+    # ------------------------------------------------------------------
     # Drawing helpers — world space
     # ------------------------------------------------------------------
 
@@ -244,7 +261,8 @@ class MicrogridRenderer:
         rect = self.layout.get_bus_rect(bus_size=80)
         pygame.draw.rect(self.screen, COLORS["bus"], rect, border_radius=10)
         pygame.draw.rect(self.screen, (200, 200, 200), rect, width=4, border_radius=10)
-        label = self.font.render("BUS", True, (0, 0, 0))
+        font = self._get_font(self._base_font_size)
+        label = font.render("BUS", True, (0, 0, 0))
         self.screen.blit(
             label,
             (
@@ -254,6 +272,11 @@ class MicrogridRenderer:
         )
 
     def _draw_component_nodes(self) -> None:
+        z = self.layout.zoom
+        m = int(10 * z)          # margin
+        icon_s = int(28 * z)     # icon size
+        font = self._get_font(self._base_font_size)
+
         for name, comp in self.components.items():
             if comp.type == "external":
                 continue
@@ -280,35 +303,39 @@ class MicrogridRenderer:
             pygame.draw.rect(self.screen, color, rect, border_radius=10)
             pygame.draw.rect(self.screen, (40, 40, 40), rect, width=3, border_radius=10)
 
-            # Icon badge (small colored circle with letter)
-            self._draw_node_icon(comp.type, name, rect[0] + 10, rect[1] + 10, 28)
+            # Icon badge (scales with zoom)
+            self._draw_node_icon(comp.type, name, rect[0] + m, rect[1] + m, icon_s)
 
-            # Name text
-            name_text = self.font.render(name, True, (0, 0, 0))
-            self.screen.blit(name_text, (rect[0] + 46, rect[1] + 12))
+            # Name text — right of icon, vertically centered with it
+            name_text = font.render(name, True, (0, 0, 0))
+            name_x = rect[0] + m + icon_s + m // 2
+            name_y = rect[1] + m + (icon_s - name_text.get_height()) // 2
+            self.screen.blit(name_text, (name_x, name_y))
 
-            # Power value
+            # Power value — below icon, same left margin
             actual = (
                 self.flow_states[name].actual_power if name in self.flow_states else 0.0
             )
-            power_text = self.font.render(f"{actual:.1f} kW", True, (0, 0, 0))
-            self.screen.blit(power_text, (rect[0] + 10, rect[1] + 44))
+            power_text = font.render(f"{actual:.1f} kW", True, (0, 0, 0))
+            power_y = rect[1] + m + icon_s + m // 2
+            self.screen.blit(power_text, (rect[0] + m, power_y))
 
-            # SOC bar for batteries
+            # SOC bar for batteries — proportional to zoomed node width
             if comp.type == "storage":
                 soc = self._extract_soc(name)
-                bar_x = rect[0] + 10
-                bar_y = rect[1] + 70
-                bar_w = rect[2] - 20
-                bar_h = 14
+                bar_x = rect[0] + m
+                bar_y = power_y + font.get_height() + m // 2
+                bar_w = rect[2] - 2 * m
+                bar_h = max(4, int(14 * z))
                 pygame.draw.rect(
                     self.screen, (60, 60, 60), (bar_x, bar_y, bar_w, bar_h)
                 )
                 fill_w = int(bar_w * max(0.0, min(1.0, soc)))
                 fill_color = (255, 60, 60) if soc < 0.25 else (60, 255, 60)
                 pygame.draw.rect(self.screen, fill_color, (bar_x, bar_y, fill_w, bar_h))
-                soc_label = self.font.render(f"SOC {soc:.0%}", True, (0, 0, 0))
-                self.screen.blit(soc_label, (rect[0] + 10, rect[1] + 88))
+                soc_label = font.render(f"SOC {soc:.0%}", True, (0, 0, 0))
+                label_y = bar_y + bar_h + m // 3
+                self.screen.blit(soc_label, (rect[0] + m, label_y))
 
     def _draw_node_icon(self, comp_type: str, name: str, x: int, y: int, size: int) -> None:
         """Draw a small geometric icon for the component type."""
