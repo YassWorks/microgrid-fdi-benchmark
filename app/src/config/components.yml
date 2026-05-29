@@ -1,8 +1,8 @@
 ems:
   type: rl
   config:
-    model_path: models/20260526185737_sac_microgrid.zip
-    vec_normalize_path: models/20260526185737_vecnormalize.pkl
+    model_path: models/20260529114920_sac_microgrid.zip
+    vec_normalize_path: models/20260529114920_vecnormalize.pkl
     env_training: False
     norm_reward: False
 
@@ -12,7 +12,24 @@ components:
     config:
       capacity_kw: 100
 
+  solar_2:
+    type: solar
+    config:
+      capacity_kw: 220
+
   wind_1:
+    type: wind
+    config:
+      capacity_kw: 80
+      wind_speed: 10
+
+  wind_2:
+    type: wind
+    config:
+      capacity_kw: 80
+      wind_speed: 10
+
+  wind_3:
     type: wind
     config:
       capacity_kw: 80
@@ -22,10 +39,48 @@ components:
     type: load
     config: {}
 
+  load_2:
+    type: load
+    config: {}
+
+  load_3:
+    type: load
+    config: {}
+
+  load_4:
+    type: load
+    config: {}
+
+  load_5:
+    type: load
+    config: {}
+
   battery_1:
     type: battery
     config:
       capacity_kwh: 100
+      init_soc: 0.5
+      max_charge_kw: 20
+      max_discharge_kw: 20
+      efficiency: 0.95
+      full_soc_threshold: 0.999
+      min_discharge_soc: 0.2
+
+  battery_2:
+    type: battery
+    config:
+      capacity_kwh: 300
+      init_soc: 0.5
+      max_charge_kw: 20
+      max_discharge_kw: 20
+      efficiency: 0.95
+      full_soc_threshold: 0.999
+      min_discharge_soc: 0.2
+
+  battery_3:
+    type: battery
+    config:
+      capacity_kwh: 1000
       init_soc: 0.5
       max_charge_kw: 20
       max_discharge_kw: 20
