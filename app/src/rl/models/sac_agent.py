@@ -93,7 +93,7 @@ def run():
         ),
     )
 
-    model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=True)
+    model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=False)
 
     save_model(model)
     save_normalizer(normalized_env)
