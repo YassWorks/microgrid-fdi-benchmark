@@ -130,7 +130,14 @@ class MicrogridSystem:
         grid_financial_delta = export_revenue - import_cost
 
         curtailment_rate = self.penalties["curtailment_penalty_per_kwh"]
-        curtailment_penalty = curtailed * curtailment_rate
+        curtailment_price_reference = self.penalties.get("curtailment_price_reference", 0.2)
+        curtailment_price_sensitivity = self.penalties.get("curtailment_price_sensitivity", 0.5)
+        curtailment_price_multiplier = 1.0
+        if curtailment_price_reference > 0:
+            curtailment_price_multiplier += curtailment_price_sensitivity * max(
+                0.0, (price / curtailment_price_reference) - 1.0
+            )
+        curtailment_penalty = curtailed * curtailment_rate * curtailment_price_multiplier
 
         battery_degradation_rate = self.penalties["battery_degradation_penalty_per_kwh"]
         battery_degradation_penalty = abs(p_battery) * battery_degradation_rate
@@ -160,9 +167,13 @@ class MicrogridSystem:
             "export_revenue": export_revenue,
             "grid_financial_delta": grid_financial_delta,
             "curtailment_penalty": curtailment_penalty,
+            "curtailment_penalty_rate": curtailment_rate,
+            "curtailment_price_reference": curtailment_price_reference,
+            "curtailment_price_sensitivity": curtailment_price_sensitivity,
             "battery_degradation_penalty": battery_degradation_penalty,
             "grid_exchange_penalty": grid_exchange_penalty,
             "blackout": blackout,
+            "price": price,
             "observation": obs,
             "component_results": component_results,
         }

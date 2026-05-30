@@ -2,9 +2,26 @@ from typing import Any
 
 
 def compute_reward(out: dict[str, Any]) -> float:
+    price = float(out.get("price", 0.0))
+    curtailment_rate = float(out.get("curtailment_penalty_rate", 0.0))
+    curtailment_price_reference = float(out.get("curtailment_price_reference", 0.2))
+    curtailment_price_sensitivity = float(
+        out.get("curtailment_price_sensitivity", 0.5)
+    )
+
+    price_multiplier = 1.0
+    if curtailment_price_reference > 0:
+        price_multiplier += curtailment_price_sensitivity * max(
+            0.0, (price / curtailment_price_reference) - 1.0
+        )
+
+    contextual_curtailment_penalty = (
+        float(out["curtailed_kwh"]) * curtailment_rate * price_multiplier
+    )
+
     return (
-        out["grid_financial_delta"]
-        - out["curtailment_penalty"]
-        - out["battery_degradation_penalty"]
-        - out["grid_exchange_penalty"]
+        float(out["grid_financial_delta"])
+        - contextual_curtailment_penalty
+        - float(out["battery_degradation_penalty"])
+        - float(out["grid_exchange_penalty"])
     )
