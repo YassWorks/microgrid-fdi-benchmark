@@ -63,16 +63,18 @@ class MicrogridEnv(gym.Env):
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
 
+        self.np_random = self._np_random
+
         self.time = 0
         self.balance = self.initial_balance
+        self._last_action = {}
+        self._last_output = {}
 
         ctx = self._build_step_context()
         self.system.reset(ctx)
 
         if self.renderer is not None:
             self.renderer.reset_episode()
-            self._last_action = {}
-            self._last_output = {}
             self.render()
 
         raw_obs = self.system.get_raw_obs(ctx)
