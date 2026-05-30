@@ -45,6 +45,7 @@ class SacPolicyAdapter:
         self.model = model
         self.model_name = model_path.stem
         self._obs_wrapper: MicrogridObsWrapper | None = None
+        self._smoothing_wrapper: MicrogridActionSmoothingWrapper | None = None
         self._action_wrapper: MicrogridActionWrapper | None = None
         self._vec_env: VecNormalize | None = None
 
@@ -71,6 +72,7 @@ class SacPolicyAdapter:
         obs_wrapper = MicrogridObsWrapper(smoothing_wrapper)
 
         self._action_wrapper = action_wrapper
+        self._smoothing_wrapper = smoothing_wrapper
         self._obs_wrapper = obs_wrapper
 
         vec_env = DummyVecEnv([lambda: obs_wrapper])
@@ -113,7 +115,8 @@ class SacPolicyAdapter:
             dtype=np.float32,
         ).reshape(-1)
 
-        action_dict = self._action_wrapper.action(action_vector)
+        smoothed_action_vector = self._smoothing_wrapper.action(action_vector)
+        action_dict = self._action_wrapper.action(smoothed_action_vector)
         return PolicyPrediction(
             normalized_observation=normalized_obs,
             action_vector=action_vector,

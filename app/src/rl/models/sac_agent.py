@@ -1,4 +1,8 @@
-# use `uv run -m app.src.rl.models.sac_agent` in root dir to get the models
+"""Train the SAC policy used by the microgrid EMS."""
+
+from __future__ import annotations
+
+import os
 
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
@@ -16,11 +20,17 @@ from app.src.utils.model_saver import save_model, save_normalizer
 from app.src.utils.settings import get_settings
 from app.src.utils.logger import get_logger
 
+from app.src.rl.wrappers.action_smoothing_wrapper import (
+    MicrogridActionSmoothingWrapper,
+)
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 
 logger = get_logger(__name__)
 settings = get_settings()
+
+DEFAULT_TOTAL_TIMESTEPS = int(os.getenv("SAC_TOTAL_TIMESTEPS", "50000"))
+DEFAULT_SMOOTHING_ALPHA = float(os.getenv("SAC_ACTION_SMOOTHING_ALPHA", "0.35"))
 
 try:
     import tensorboard
@@ -48,6 +58,7 @@ def make_env():
     env = MicrogridEnv(system=system)
 
     env = MicrogridActionWrapper(env)
+    env = MicrogridActionSmoothingWrapper(env, smoothing_alpha=DEFAULT_SMOOTHING_ALPHA)
     env = MicrogridObsWrapper(env)
 
     return env
@@ -59,7 +70,7 @@ def run():
 
     check_env(env.envs[0])
 
-    env = VecNormalize(
+    normalized_env = VecNormalize(
         env,
         norm_obs=True,
         norm_reward=True,
@@ -68,7 +79,7 @@ def run():
 
     model = SAC(
         "MlpPolicy",
-        env,
+        normalized_env,
         device="cuda",
         verbose=1,
         learning_rate=3e-4,
@@ -77,15 +88,18 @@ def run():
         gamma=0.99,
         tau=0.005,
         ent_coef="auto",
+        use_sde=True,
+        use_sde_at_warmup=True,
+        policy_kwargs={"net_arch": dict(pi=[256, 256], qf=[256, 256])},
         tensorboard_log=(
             settings.default_paths["tensorboard"] if HAS_TENSORBOARD else None
         ),
     )
 
-    model.learn(total_timesteps=10000, progress_bar=False)
+    model.learn(total_timesteps=DEFAULT_TOTAL_TIMESTEPS, progress_bar=False)
 
     save_model(model)
-    save_normalizer(env)
+    save_normalizer(normalized_env)
     logger.info("SAC agent training completed and models saved.")
 
 
