@@ -130,13 +130,14 @@ class MicrogridSystem:
         grid_financial_delta = export_revenue - import_cost
 
         curtailment_rate = self.penalties["curtailment_penalty_per_kwh"]
-        curtailment_price_reference = self.penalties.get("curtailment_price_reference", 0.2)
-        curtailment_price_sensitivity = self.penalties.get("curtailment_price_sensitivity", 0.5)
+        curtailment_price_reference = self.penalties["curtailment_price_reference"]
+        curtailment_price_sensitivity = self.penalties["curtailment_price_sensitivity"]
         curtailment_price_multiplier = 1.0
         if curtailment_price_reference > 0:
             curtailment_price_multiplier += curtailment_price_sensitivity * max(
                 0.0, (price / curtailment_price_reference) - 1.0
             )
+        # incentive to not waste green energy
         curtailment_penalty = curtailed * curtailment_rate * curtailment_price_multiplier
 
         battery_degradation_rate = self.penalties["battery_degradation_penalty_per_kwh"]

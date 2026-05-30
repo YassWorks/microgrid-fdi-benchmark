@@ -99,7 +99,7 @@ class MicrogridEnv(gym.Env):
         out["reward"] = reward
         obs = self._build_observation(out["observation"])
 
-        # Store for renderer
+        # store for renderer
         self._last_action = action
         self._last_output = out
 
@@ -115,7 +115,9 @@ class MicrogridEnv(gym.Env):
             return None
         if self.renderer is None:
             self.renderer = MicrogridRenderer(self.system.components, self.render_mode)
-        self.renderer.update(self._last_action, self._last_output, self.time, self.balance, terminated)
+        self.renderer.update(
+            self._last_action, self._last_output, self.time, self.balance, terminated
+        )
         self.renderer.process_events()
         frame = self.renderer.render()
         self.renderer.sleep()
@@ -218,8 +220,9 @@ class MicrogridEnv(gym.Env):
             "time_of_day_cos": np.array(
                 [np.cos(2 * np.pi * hour / 24)], dtype=np.float32
             ),
-            # normalize balance by initial_balance to keep scale comparable
-            "balance": np.array([self.balance / max(self.initial_balance, 1.0)], dtype=np.float32),
+            "balance": np.array(
+                [self.balance / max(self.initial_balance, 1.0)], dtype=np.float32
+            ),  # scale
             "max_import_kw": np.array([self.max_import_kw], dtype=np.float32),
             "max_export_kw": np.array([self.max_export_kw], dtype=np.float32),
         }
@@ -252,15 +255,13 @@ class MicrogridEnv(gym.Env):
         """
         blackout = float(out["blackout"])
         if blackout > 0:
-            blackout_penalty = float(
-                self.system.penalties.get("blackout_penalty_per_kwh", 100.0)
-            )
+            blackout_penalty = float(self.system.penalties["blackout_penalty_per_kwh"])
             return True, abs(blackout) * blackout_penalty
 
         projected_balance = self.balance + out["grid_financial_delta"]
         if projected_balance < 0:
             bankruptcy_penalty = float(
-                self.system.penalties.get("bankruptcy_penalty_per_kwh", 10.0)
+                self.system.penalties["bankruptcy_penalty_per_kwh"]
             )
             return True, abs(projected_balance) * bankruptcy_penalty
 
@@ -268,7 +269,7 @@ class MicrogridEnv(gym.Env):
 
     def _action_variation_penalty(self, action: dict, previous_action: dict) -> float:
         variation_rate = float(
-            self.system.penalties.get("action_variation_penalty_per_unit", 0.0)
+            self.system.penalties["action_variation_penalty_per_unit"]
         )
         if variation_rate <= 0.0:
             return 0.0
@@ -279,7 +280,10 @@ class MicrogridEnv(gym.Env):
         previous_vec, previous_bounds = self._flatten_action(previous_action)
         if current_vec.size == 0 or previous_vec.size == 0:
             return 0.0
-        if current_vec.shape != previous_vec.shape or bounds_vec.shape != previous_bounds.shape:
+        if (
+            current_vec.shape != previous_vec.shape
+            or bounds_vec.shape != previous_bounds.shape
+        ):
             return 0.0
 
         scale = np.maximum(bounds_vec, 1e-6)
@@ -305,4 +309,6 @@ class MicrogridEnv(gym.Env):
                 bounds.extend(span.tolist())
 
         recurse(self.action_space, action)
-        return np.asarray(values, dtype=np.float32), np.asarray(bounds, dtype=np.float32)
+        return np.asarray(values, dtype=np.float32), np.asarray(
+            bounds, dtype=np.float32
+        )
