@@ -29,7 +29,7 @@ from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 logger = get_logger(__name__)
 settings = get_settings()
 
-DEFAULT_TOTAL_TIMESTEPS = int(os.getenv("SAC_TOTAL_TIMESTEPS", "50000"))
+DEFAULT_TOTAL_TIMESTEPS = int(os.getenv("SAC_TOTAL_TIMESTEPS", "10000"))
 DEFAULT_SMOOTHING_ALPHA = float(os.getenv("SAC_ACTION_SMOOTHING_ALPHA", "0.35"))
 
 try:
@@ -82,7 +82,7 @@ def run():
         normalized_env,
         device="cuda",
         verbose=1,
-        learning_rate=3e-4,
+        learning_rate=1e-4,
         buffer_size=500_000,
         batch_size=256,
         gamma=0.99,
@@ -96,7 +96,7 @@ def run():
         ),
     )
 
-    model.learn(total_timesteps=DEFAULT_TOTAL_TIMESTEPS, progress_bar=False)
+    model.learn(total_timesteps=DEFAULT_TOTAL_TIMESTEPS, progress_bar=True)
 
     save_model(model)
     save_normalizer(normalized_env)

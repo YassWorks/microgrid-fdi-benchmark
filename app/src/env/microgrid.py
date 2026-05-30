@@ -216,7 +216,8 @@ class MicrogridEnv(gym.Env):
             "time_of_day_cos": np.array(
                 [np.cos(2 * np.pi * hour / 24)], dtype=np.float32
             ),
-            "balance": np.array([self.balance], dtype=np.float32),
+            # normalize balance by initial_balance to keep scale comparable
+            "balance": np.array([self.balance / max(self.initial_balance, 1.0)], dtype=np.float32),
             "max_import_kw": np.array([self.max_import_kw], dtype=np.float32),
             "max_export_kw": np.array([self.max_export_kw], dtype=np.float32),
         }
