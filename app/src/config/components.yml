@@ -1,8 +1,8 @@
 ems:
-  type: deterministic
+  type: rl
   config:
-    model_path: models/20260530011953_sac_microgrid.zip
-    vec_normalize_path: models/20260530011953_vecnormalize.pkl
+    model_path: models/20260530153125_sac_microgrid.zip
+    vec_normalize_path: models/20260530153125_vecnormalize.pkl
     env_training: False
     norm_reward: False
 
@@ -105,9 +105,9 @@ grid:
   initial_balance: 1000.0
 
 penalties:
-  blackout_penalty_per_kwh: 100.0
+  blackout_penalty_per_kwh: 400.0
   bankruptcy_penalty_per_kwh: 10.0
-  action_variation_penalty_per_unit: 0.05
+  action_variation_penalty_per_unit: 0.5
   curtailment_penalty_per_kwh: 0.08
   curtailment_price_reference: 0.2
   curtailment_price_sensitivity: 0.5
