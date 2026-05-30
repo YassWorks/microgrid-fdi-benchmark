@@ -23,6 +23,16 @@ File: `app/src/rl/wrappers/action_wrapper.py`
   - Generation: sigmoid → `intensity` in `[0, 1]`.
   - Storage / Grid: tanh → scale to `[-max, +max]` → `p_set`.
 
+### Action Smoothing Wrapper
+
+File: `app/src/rl/wrappers/action_smoothing_wrapper.py`
+
+- Applies exponential moving-average smoothing to the raw SAC action vector before it reaches the action wrapper.
+- Formula: `smoothed = (1 - α) * last_action + α * current_action`.
+- Default `smoothing_alpha = 0.7` (configurable via `settings.default_smoothing_alpha`).
+- Helps avoid oscillating battery, grid, and generation commands.
+- Makes training and inference behavior consistent.
+
 ### SAC Agent
 
 File: `app/src/rl/models/sac_agent.py`
@@ -86,3 +96,14 @@ To avoid the chaos of simultaneous self-play, we use **alternating evolutionary 
 4. **Repeat:** Iterate phases 2–3, increasing attack sophistication each cycle.
 
 This creates a battle-hardened defender that generalizes to unseen adversarial strategies.
+
+---
+
+## 6. Expected Training Effects
+
+After retraining with the full wrapper stack and penalty configuration, the policy should:
+
+- Act more smoothly (no abrupt battery/grid swings).
+- Avoid unnecessary battery cycling.
+- Reduce renewable curtailment when electricity prices are high.
+- Respect safety constraints (blackout, bankruptcy) more reliably.
