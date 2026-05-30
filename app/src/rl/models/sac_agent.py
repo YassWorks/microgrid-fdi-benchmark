@@ -30,7 +30,7 @@ logger = get_logger(__name__)
 settings = get_settings()
 
 DEFAULT_TOTAL_TIMESTEPS = int(os.getenv("SAC_TOTAL_TIMESTEPS", "10000"))
-DEFAULT_SMOOTHING_ALPHA = float(os.getenv("SAC_ACTION_SMOOTHING_ALPHA", "0.35"))
+DEFAULT_SMOOTHING_ALPHA = float(os.getenv("SAC_ACTION_SMOOTHING_ALPHA", "0.7"))
 
 try:
     import tensorboard
