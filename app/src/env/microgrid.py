@@ -84,22 +84,21 @@ class MicrogridEnv(gym.Env):
         self.time += 1
         ctx = self._build_step_context()
 
-        out = self.system.step(ctx, action)
-
-        reward = out["reward"]
-        variation_penalty = self._action_variation_penalty(action, self._last_action)
-        reward -= variation_penalty
-        truncated = self.time >= self.episode_horizon
-        terminated, termination_penalty = self._termination_from_limits(out)
+        out = self.system.step(ctx, action, previous_action=self._last_action)
 
         self.balance += out["grid_financial_delta"]
-        reward -= termination_penalty
-        out["action_variation_penalty"] = variation_penalty
+
+        terminated, termination_penalty = self._termination_from_limits(out)
+        truncated = self.time >= self.episode_horizon
+
         out["termination_penalty"] = termination_penalty
+
+        reward = out["reward"]
+        reward -= termination_penalty
         out["reward"] = reward
+
         obs = self._build_observation(out["observation"])
 
-        # store for renderer
         self._last_action = action
         self._last_output = out
 
@@ -250,65 +249,20 @@ class MicrogridEnv(gym.Env):
         """
         Check hard operational limits.
 
-        * Blackout: supply < demand
-        * Bankruptcy: balance would go negative
+        Possibilities:
+        * Blackout: any blackout event causes immediate termination with a penalty.
+        * Bankruptcy: if balance goes negative, terminate with a penalty proportional to the shortfall.
         """
         blackout = float(out["blackout"])
         if blackout > 0:
-            blackout_penalty = float(self.system.penalties["blackout_penalty_per_kwh"])
-            return True, abs(blackout) * blackout_penalty
+            return True, float(out["blackout_penalty"])
 
         projected_balance = self.balance + out["grid_financial_delta"]
         if projected_balance < 0:
             bankruptcy_penalty = float(
                 self.system.penalties["bankruptcy_penalty_per_kwh"]
             )
-            return True, abs(projected_balance) * bankruptcy_penalty
+            penalty = abs(projected_balance) * bankruptcy_penalty
+            return True, penalty
 
         return False, 0.0
-
-    def _action_variation_penalty(self, action: dict, previous_action: dict) -> float:
-        variation_rate = float(
-            self.system.penalties["action_variation_penalty_per_unit"]
-        )
-        if variation_rate <= 0.0:
-            return 0.0
-        if not previous_action:
-            return 0.0
-
-        current_vec, bounds_vec = self._flatten_action(action)
-        previous_vec, previous_bounds = self._flatten_action(previous_action)
-        if current_vec.size == 0 or previous_vec.size == 0:
-            return 0.0
-        if (
-            current_vec.shape != previous_vec.shape
-            or bounds_vec.shape != previous_bounds.shape
-        ):
-            return 0.0
-
-        scale = np.maximum(bounds_vec, 1e-6)
-        normalized_delta = np.abs(current_vec - previous_vec) / scale
-        return variation_rate * float(np.mean(normalized_delta))
-
-    def _flatten_action(self, action: dict) -> tuple[np.ndarray, np.ndarray]:
-        values: list[float] = []
-        bounds: list[float] = []
-
-        def recurse(space: spaces.Space, value):
-            if isinstance(space, spaces.Dict) and isinstance(value, dict):
-                for key in sorted(space.spaces.keys()):
-                    if key not in value:
-                        continue
-                    recurse(space.spaces[key], value[key])
-                return
-
-            if isinstance(space, spaces.Box):
-                arr = np.asarray(value, dtype=np.float32).reshape(-1)
-                span = np.asarray(space.high - space.low, dtype=np.float32).reshape(-1)
-                values.extend(arr.tolist())
-                bounds.extend(span.tolist())
-
-        recurse(self.action_space, action)
-        return np.asarray(values, dtype=np.float32), np.asarray(
-            bounds, dtype=np.float32
-        )

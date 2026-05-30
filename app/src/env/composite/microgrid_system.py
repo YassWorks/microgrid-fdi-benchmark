@@ -50,7 +50,9 @@ class MicrogridSystem:
         for comp in self.components.values():
             comp.reset(ctx)
 
-    def step(self, ctx: dict, action: dict) -> dict[str, Any]:
+    def step(
+        self, ctx: dict, action: dict, previous_action: dict | None = None
+    ) -> dict[str, Any]:
         """
         Steps the microgrid system with the given context and EMS action, returning
         the results including power flows, costs, penalties, and observation.
@@ -91,7 +93,7 @@ class MicrogridSystem:
         p_grid_set = self._to_float(grid_action["p_set"])
         p_grid_set = max(-self.max_export_kw, min(self.max_import_kw, p_grid_set))
 
-        # Compute imbalance assuming the EMS's chosen grid flow.
+        # compute imbalance assuming the EMS's chosen grid flow.
         # imbalance > 0 -> deficit (need more supply)
         # imbalance < 0 -> surplus (need less supply)
         imbalance = p_load - p_gen - p_battery - p_grid_set
@@ -147,7 +149,7 @@ class MicrogridSystem:
         grid_exchange_rate = self.penalties["grid_exchange_penalty_per_kwh"]
         grid_exchange_penalty = abs(p_grid_actual) * grid_exchange_rate
 
-        # Per-component actual outputs for debugging / monitoring
+        # per-component actual outputs for debugging / monitoring
         component_results: dict[str, dict] = {}
         for name, comp in self.components.items():
             if comp.type == "external":
@@ -155,7 +157,14 @@ class MicrogridSystem:
             result = physical_results[name]
             component_results[name] = dict(result)
 
-        obs = self._build_observation(physical_results, external_results, p_gen)
+        blackout_penalty_rate = float(self.penalties.get("blackout_penalty_per_kwh", 0.0))
+        blackout_penalty = blackout * blackout_penalty_rate
+
+        action_variation_penalty = self._action_variation_penalty(
+            action, previous_action
+        )
+
+        obs = self._build_observation(physical_results, external_results)
         obs = self._apply_observation_attack(obs)
 
         out = {
@@ -174,6 +183,8 @@ class MicrogridSystem:
             "battery_degradation_penalty": battery_degradation_penalty,
             "grid_exchange_penalty": grid_exchange_penalty,
             "blackout": blackout,
+            "blackout_penalty": blackout_penalty,
+            "action_variation_penalty": action_variation_penalty,
             "price": price,
             "observation": obs,
             "component_results": component_results,
@@ -202,8 +213,7 @@ class MicrogridSystem:
                 default_action[name] = {"p_set": 0.0}
         physical_results = self._step_physical_components(step_ctx, default_action)
 
-        p_gen = self._sum_by_type(physical_results, "generation", "power")
-        obs = self._build_observation(physical_results, external_results, p_gen)
+        obs = self._build_observation(physical_results, external_results)
         return obs
 
     # --- Helpers
@@ -307,7 +317,6 @@ class MicrogridSystem:
         self,
         physical_results: dict[str, dict],
         external_results: dict[str, dict],
-        p_gen: float,
     ) -> dict:
         """Build the raw observation dict from component step results."""
         obs: dict[str, Any] = {}
@@ -339,3 +348,60 @@ class MicrogridSystem:
                     "power": self._to_float(result["power"]),
                 }
         return obs
+
+    def _action_variation_penalty(
+        self, action: dict, previous_action: dict | None
+    ) -> float:
+        variation_rate = float(
+            self.penalties.get("action_variation_penalty_per_unit", 0.0)
+        )
+        if variation_rate <= 0.0:
+            return 0.0
+        if not previous_action:
+            return 0.0
+
+        current_vec, bounds_vec = self._flatten_action(action)
+        previous_vec, previous_bounds = self._flatten_action(previous_action)
+        if current_vec.size == 0 or previous_vec.size == 0:
+            return 0.0
+        if (
+            current_vec.shape != previous_vec.shape
+            or bounds_vec.shape != previous_bounds.shape
+        ):
+            return 0.0
+
+        scale = np.maximum(bounds_vec, 1e-6)
+        normalized_delta = np.abs(current_vec - previous_vec) / scale
+        return variation_rate * float(np.mean(normalized_delta))
+
+    def _flatten_action(self, action: dict) -> tuple[np.ndarray, np.ndarray]:
+        values: list[float] = []
+        bounds: list[float] = []
+
+        def _extract_values(val):
+            arr = np.asarray(val, dtype=np.float32).reshape(-1)
+            return arr.tolist()
+
+        for name in sorted(action.keys()):
+            sub = action[name]
+            if not isinstance(sub, dict):
+                continue
+
+            if name == "grid":
+                for key in sorted(sub.keys()):
+                    if key == "p_set":
+                        values.extend(_extract_values(sub[key]))
+                        bounds.extend([self.max_export_kw + self.max_import_kw])
+            elif name in self.components:
+                comp = self.components[name]
+                for key in sorted(sub.keys()):
+                    if comp.type == "generation" and key == "intensity":
+                        values.extend(_extract_values(sub[key]))
+                        bounds.extend([1.0])
+                    elif comp.type == "storage" and key == "p_set":
+                        values.extend(_extract_values(sub[key]))
+                        bounds.extend([comp.max_charge_kw + comp.max_discharge_kw])
+
+        return np.asarray(values, dtype=np.float32), np.asarray(
+            bounds, dtype=np.float32
+        )
