@@ -1,6 +1,7 @@
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
+from collections import deque
 
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.rendering.renderer import MicrogridRenderer
@@ -30,6 +31,7 @@ class MicrogridEnv(gym.Env):
     def __init__(
         self,
         system: MicrogridSystem,
+        obs_history: int = 3,
         episode_horizon: int = 100,
         max_import_kw: float = 100.0,
         max_export_kw: float = 100.0,
@@ -39,6 +41,7 @@ class MicrogridEnv(gym.Env):
         super().__init__()
 
         self.system = system
+        self.obs_history = max(1, int(obs_history))
         self.episode_horizon = episode_horizon
         self.max_import_kw = max_import_kw
         self.max_export_kw = max_export_kw
@@ -50,6 +53,10 @@ class MicrogridEnv(gym.Env):
         self.renderer = None
         self._last_action: dict = {}
         self._last_output: dict = {}
+        self._last_reward: float = 0.0
+        # history buffers (most recent at the right end)
+        self._action_history: deque = deque(maxlen=self.obs_history)
+        self._reward_history: deque = deque(maxlen=self.obs_history)
 
         self.action_space = self._build_action_space()
         self.observation_space = self._build_observation_space()
@@ -69,6 +76,9 @@ class MicrogridEnv(gym.Env):
         self.balance = self.initial_balance
         self._last_action = {}
         self._last_output = {}
+        self._last_reward = 0.0
+        self._action_history.clear()
+        self._reward_history.clear()
 
         ctx = self._build_step_context()
         self.system.reset(ctx)
@@ -84,22 +94,42 @@ class MicrogridEnv(gym.Env):
         self.time += 1
         ctx = self._build_step_context()
 
+        # Step the underlying system, providing previous action so the
+        # system can compute action variation penalties consistently.
         out = self.system.step(ctx, action, previous_action=self._last_action)
 
-        self.balance += out["grid_financial_delta"]
+        # Financial accounting
+        self.balance += out.get("grid_financial_delta", 0.0)
 
+        # Termination checks (blackout / bankruptcy)
         terminated, termination_penalty = self._termination_from_limits(out)
         truncated = self.time >= self.episode_horizon
 
-        out["termination_penalty"] = termination_penalty
+        # The system returns a base reward (which already includes
+        # action variation penalty). We only subtract termination penalty
+        # at the environment level.
+        base_reward = float(out.get("reward", 0.0))
+        reward = base_reward - termination_penalty
 
-        reward = out["reward"]
-        reward -= termination_penalty
+        out["termination_penalty"] = termination_penalty
         out["reward"] = reward
 
-        obs = self._build_observation(out["observation"])
+        # expose reward components for debugging/monitoring
+        out["reward_components"] = {
+            "base_reward": base_reward,
+            "action_variation_penalty": float(out.get("action_variation_penalty", 0.0)),
+            "termination_penalty": termination_penalty,
+        }
 
+        # push to history buffers and update last-action/reward
+        self._action_history.append(action if isinstance(action, dict) else {})
+        self._reward_history.append(reward)
         self._last_action = action
+        self._last_reward = reward
+
+        obs = self._build_observation(out.get("observation", {}))
+
+        # Store for renderer
         self._last_output = out
 
         if self.render_mode is not None:
@@ -188,9 +218,12 @@ class MicrogridEnv(gym.Env):
         obs_dict: dict[str, spaces.Space] = {
             "time_of_day_sin": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
             "time_of_day_cos": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
+            "episode_progress": spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32),
             "balance": spaces.Box(-1e6, 1e6, shape=(1,), dtype=np.float32),
+            "reward_history": spaces.Box(-1e6, 1e6, shape=(self.obs_history,), dtype=np.float32),
             "max_import_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
             "max_export_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
+            "action_history": self._build_action_history_space(self.action_space, self.obs_history),
         }
 
         for name, comp in self.system.components.items():
@@ -219,11 +252,22 @@ class MicrogridEnv(gym.Env):
             "time_of_day_cos": np.array(
                 [np.cos(2 * np.pi * hour / 24)], dtype=np.float32
             ),
+            "episode_progress": np.array(
+                [min(self.time / max(self.episode_horizon, 1), 1.0)], dtype=np.float32
+            ),
+            # normalize balance by initial_balance to keep scale comparable
             "balance": np.array(
                 [self.balance / max(self.initial_balance, 1.0)], dtype=np.float32
-            ),  # scale
+            ),
+            "reward_history": np.asarray(
+                list(self._reward_history) + [0.0] * max(0, self.obs_history - len(self._reward_history)),
+                dtype=np.float32,
+            ),
             "max_import_kw": np.array([self.max_import_kw], dtype=np.float32),
             "max_export_kw": np.array([self.max_export_kw], dtype=np.float32),
+            "action_history": self._build_action_history_obs_list(
+                list(self._action_history), self.action_space, self.obs_history
+            ),
         }
 
         for name, space in self.observation_space.spaces.items():
@@ -241,6 +285,56 @@ class MicrogridEnv(gym.Env):
                 }
 
         return obs
+
+    def _build_action_history_space(self, space: spaces.Space, length: int) -> spaces.Space:
+        """Return a space describing a history of `length` actions matching `space`.
+
+        For Boxes the returned Box has leading dimension `length`.
+        For Dicts the function recurses.
+        """
+        if isinstance(space, spaces.Dict):
+            return spaces.Dict(
+                {
+                    key: self._build_action_history_space(subspace, length)
+                    for key, subspace in space.spaces.items()
+                }
+            )
+        if isinstance(space, spaces.Box):
+            low = np.asarray(space.low, dtype=np.float32)
+            high = np.asarray(space.high, dtype=np.float32)
+            new_shape = (length,) + space.shape
+            low_rep = np.repeat(low.reshape((1,) + space.shape), length, axis=0)
+            high_rep = np.repeat(high.reshape((1,) + space.shape), length, axis=0)
+            return spaces.Box(low=low_rep, high=high_rep, shape=new_shape, dtype=np.float32)
+        raise TypeError(f"Unsupported action space type: {type(space)}")
+
+    def _build_action_history_obs_list(self, values: list, space: spaces.Space, length: int):
+        """Construct an observation object representing the last `length` actions.
+
+        `values` is a list of action dicts (most recent last). Missing entries are zero-filled.
+        """
+        # pad to length with empty dicts
+        pad = [None] * max(0, length - len(values))
+        seq = pad + values[-length:]
+
+        if isinstance(space, spaces.Dict):
+            return {
+                key: self._build_action_history_obs_list([v.get(key) if v else None for v in seq], subspace, length)
+                for key, subspace in space.spaces.items()
+            }
+
+        if isinstance(space, spaces.Box):
+            # build array shape (length, *space.shape)
+            arrs = []
+            for v in seq:
+                if v is None:
+                    arrs.append(np.zeros(space.shape, dtype=np.float32))
+                else:
+                    arr = np.asarray(v, dtype=np.float32).reshape(space.shape)
+                    arrs.append(arr.astype(np.float32))
+            return np.stack(arrs, axis=0)
+
+        raise TypeError(f"Unsupported action space type: {type(space)}")
 
     def _build_step_context(self) -> dict:
         return {"time": self.time, "rng": self.np_random, "dt_hours": 1.0}

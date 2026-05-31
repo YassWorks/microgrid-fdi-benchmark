@@ -1,10 +1,14 @@
 ems:
   type: rl
   config:
-    model_path: models/20260530222513_sac_microgrid.zip
-    vec_normalize_path: models/20260530222513_vecnormalize.pkl
+    model_path: models/20260531165232_sac_microgrid.zip
+    vec_normalize_path: models/20260531165232_vecnormalize.pkl
     env_training: False
     norm_reward: False
+
+trainer:
+  config:
+    bc_pretrain_path: models/bc_policy.pth
 
 solver:
   type: myopic_lp
