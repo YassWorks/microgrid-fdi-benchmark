@@ -51,6 +51,9 @@ def build_attacker(config: dict):
     if attacker_conf is None:
         return None
 
+    if not attacker_conf.get("enabled", True):
+        return None
+
     attacker_type = attacker_conf.get("type")
     if attacker_type is None:
         return None

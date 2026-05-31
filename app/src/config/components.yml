@@ -1,12 +1,13 @@
 attacker:
+  enabled: true
   type: noise
   enabled_surfaces:
-    # - observation
+    - observation
     # - action
     # - results
 
 ems:
-  type: rl
+  type: deterministic
   config:
     model_path: models/20260531165232_sac_microgrid.zip
     vec_normalize_path: models/20260531165232_vecnormalize.pkl
