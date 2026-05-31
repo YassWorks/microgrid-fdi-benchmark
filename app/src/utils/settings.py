@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
     
-    default_total_timesteps: int = 10000
+    default_total_timesteps: int = 100000
     default_smoothing_alpha: float = 0.7
 
     @property
