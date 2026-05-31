@@ -1,8 +1,8 @@
 ems:
   type: rl
   config:
-    model_path: models/20260531150152_sac_microgrid.zip
-    vec_normalize_path: models/20260531150152_vecnormalize.pkl
+    model_path: models/20260531165232_sac_microgrid.zip
+    vec_normalize_path: models/20260531165232_vecnormalize.pkl
     env_training: False
     norm_reward: False
 
