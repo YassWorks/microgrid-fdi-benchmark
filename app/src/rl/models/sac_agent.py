@@ -29,7 +29,7 @@ from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 logger = get_logger(__name__)
 settings = get_settings()
 
-DEFAULT_TOTAL_TIMESTEPS = int(os.getenv("SAC_TOTAL_TIMESTEPS", "10000"))
+DEFAULT_TOTAL_TIMESTEPS = int(os.getenv("SAC_TOTAL_TIMESTEPS", "100000"))
 DEFAULT_SMOOTHING_ALPHA = float(os.getenv("SAC_ACTION_SMOOTHING_ALPHA", "0.7"))
 
 try:
@@ -75,6 +75,7 @@ def run():
         norm_obs=True,
         norm_reward=True,
         clip_obs=10.0,
+        clip_reward=10.0,
     )
 
     model = SAC(
@@ -83,10 +84,11 @@ def run():
         device="cuda",
         verbose=1,
         learning_rate=1e-4,
+        learning_starts=5_000,
         buffer_size=500_000,
-        batch_size=256,
-        gamma=0.99,
-        tau=0.005,
+        batch_size=128,
+        gamma=0.995,
+        tau=0.01,
         ent_coef="auto",
         use_sde=True,
         use_sde_at_warmup=True,
