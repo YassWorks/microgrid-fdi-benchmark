@@ -1,6 +1,7 @@
 import importlib
 
 from app.src.config.component_registry import (
+    ATTACKER_REGISTRY,
     COMPONENT_REGISTRY,
     COMPONENT_TYPE_MAP,
     EMS_REGISTRY,
@@ -46,7 +47,23 @@ def build_components(config: dict) -> dict:
 
 
 def build_attacker(config: dict):
-    return None
+    attacker_conf = config.get("attacker")
+    if attacker_conf is None:
+        return None
+
+    attacker_type = attacker_conf.get("type")
+    if attacker_type is None:
+        return None
+
+    cls = ATTACKER_REGISTRY.get(attacker_type)
+    if cls is None:
+        raise ValueError(
+            f"Unknown attacker type '{attacker_type}'. "
+            f"Available: {list(ATTACKER_REGISTRY.keys())}"
+        )
+
+    enabled_surfaces = attacker_conf.get("enabled_surfaces")
+    return cls(enabled_surfaces=enabled_surfaces)
 
 
 def build_system(config: dict) -> MicrogridSystem:
