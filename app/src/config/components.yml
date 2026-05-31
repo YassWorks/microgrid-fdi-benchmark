@@ -6,6 +6,10 @@ ems:
     env_training: False
     norm_reward: False
 
+trainer:
+  config:
+    bc_pretrain_path: models/bc_policy.pth
+
 solver:
   type: myopic_lp
 
