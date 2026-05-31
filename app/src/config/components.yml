@@ -1,16 +1,18 @@
 attacker:
   enabled: true
-  type: noise
+  type: rl
   enabled_surfaces:
     - observation
-    # - action
-    # - results
+  model_path: models/20260601004122_attacker_final.zip
+  vec_normalize_path: models/20260601004122_attacker_final_vecnormalize.pkl
+  k_history: 5
+  max_delta: 0.05
 
 ems:
-  type: deterministic
+  type: rl
   config:
-    model_path: models/20260531165232_sac_microgrid.zip
-    vec_normalize_path: models/20260531165232_vecnormalize.pkl
+    model_path: models/20260601004122_victim_final.zip
+    vec_normalize_path: models/20260601004122_victim_final_vecnormalize.pkl
     env_training: False
     norm_reward: False
 

@@ -10,6 +10,7 @@ from app.src.env.components.storage.battery import Battery
 from app.src.env.components.ems.rl_ems import RLEMS
 from app.src.env.components.ems.deterministic_ems import DeterministicEMS
 from app.src.attacks.noise import NoiseAttacker
+from app.src.attacks.rl_attacker import RLAttacker
 
 DEFAULT_CONFIG_PATH = Path(__file__).parent / "components.yml"
 
@@ -45,4 +46,5 @@ EMS_REGISTRY = {
 
 ATTACKER_REGISTRY: dict[str, type] = {
     "noise": NoiseAttacker,
+    "rl": RLAttacker,
 }

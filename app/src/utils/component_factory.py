@@ -66,7 +66,11 @@ def build_attacker(config: dict):
         )
 
     enabled_surfaces = attacker_conf.get("enabled_surfaces")
-    return cls(enabled_surfaces=enabled_surfaces)
+    extra = {
+        k: v for k, v in attacker_conf.items()
+        if k not in ("type", "enabled", "enabled_surfaces")
+    }
+    return cls(enabled_surfaces=enabled_surfaces, **extra)
 
 
 def build_system(config: dict) -> MicrogridSystem:
