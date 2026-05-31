@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from stable_baselines3.common.env_checker import check_env
@@ -64,10 +66,16 @@ def make_env():
 
 def run():
     logger.info("SAC agent training started.")
-    conf = load_config()
     env = DummyVecEnv([make_env])
 
-    check_env(env.envs[0])
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r"We recommend you to use a symmetric and normalized Box action space",
+            category=UserWarning,
+            module=r"stable_baselines3\.common\.env_checker",
+        )
+        check_env(env.envs[0])
 
     normalized_env = VecNormalize(
         env,
@@ -81,7 +89,7 @@ def run():
         "MlpPolicy",
         normalized_env,
         device="cuda",
-        verbose=1,
+        verbose=0,
         learning_rate=1e-4,
         learning_starts=5_000,
         buffer_size=500_000,
@@ -97,7 +105,7 @@ def run():
         ),
     )
 
-    model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=False)
+    model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=True)
 
     save_model(model)
     save_normalizer(normalized_env)

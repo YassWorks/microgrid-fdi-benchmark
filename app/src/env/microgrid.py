@@ -32,7 +32,7 @@ class MicrogridEnv(gym.Env):
         self,
         system: MicrogridSystem,
         obs_history: int = 3,
-        episode_horizon: int = 100,
+        episode_horizon: int = 720,
         max_import_kw: float = 100.0,
         max_export_kw: float = 100.0,
         initial_balance: float = 1000.0,
