@@ -94,32 +94,40 @@ class MicrogridEnv(gym.Env):
         self.time += 1
         ctx = self._build_step_context()
 
-        out = self.system.step(ctx, action)
+        # Step the underlying system, providing previous action so the
+        # system can compute action variation penalties consistently.
+        out = self.system.step(ctx, action, previous_action=self._last_action)
 
-        base_reward = float(out["reward"])
-        reward = base_reward
-        variation_penalty = self._action_variation_penalty(action, self._last_action)
-        reward -= variation_penalty
-        truncated = self.time >= self.episode_horizon
+        # Financial accounting
+        self.balance += out.get("grid_financial_delta", 0.0)
+
+        # Termination checks (blackout / bankruptcy)
         terminated, termination_penalty = self._termination_from_limits(out)
+        truncated = self.time >= self.episode_horizon
 
-        self.balance += out["grid_financial_delta"]
-        reward -= termination_penalty
-        out["reward_components"] = {
-            "base_reward": base_reward,
-            "action_variation_penalty": variation_penalty,
-            "termination_penalty": termination_penalty,
-        }
-        out["action_variation_penalty"] = variation_penalty
+        # The system returns a base reward (which already includes
+        # action variation penalty). We only subtract termination penalty
+        # at the environment level.
+        base_reward = float(out.get("reward", 0.0))
+        reward = base_reward - termination_penalty
+
         out["termination_penalty"] = termination_penalty
         out["reward"] = reward
-        # push to history buffers
+
+        # expose reward components for debugging/monitoring
+        out["reward_components"] = {
+            "base_reward": base_reward,
+            "action_variation_penalty": float(out.get("action_variation_penalty", 0.0)),
+            "termination_penalty": termination_penalty,
+        }
+
+        # push to history buffers and update last-action/reward
         self._action_history.append(action if isinstance(action, dict) else {})
         self._reward_history.append(reward)
         self._last_action = action
         self._last_reward = reward
 
-        obs = self._build_observation(out["observation"])
+        obs = self._build_observation(out.get("observation", {}))
 
         # Store for renderer
         self._last_output = out
@@ -136,7 +144,9 @@ class MicrogridEnv(gym.Env):
             return None
         if self.renderer is None:
             self.renderer = MicrogridRenderer(self.system.components, self.render_mode)
-        self.renderer.update(self._last_action, self._last_output, self.time, self.balance, terminated)
+        self.renderer.update(
+            self._last_action, self._last_output, self.time, self.balance, terminated
+        )
         self.renderer.process_events()
         frame = self.renderer.render()
         self.renderer.sleep()
@@ -333,62 +343,20 @@ class MicrogridEnv(gym.Env):
         """
         Check hard operational limits.
 
-        * Blackout: supply < demand
-        * Bankruptcy: balance would go negative
+        Possibilities:
+        * Blackout: any blackout event causes immediate termination with a penalty.
+        * Bankruptcy: if balance goes negative, terminate with a penalty proportional to the shortfall.
         """
         blackout = float(out["blackout"])
         if blackout > 0:
-            blackout_penalty = float(
-                self.system.penalties.get("blackout_penalty_per_kwh", 100.0)
-            )
-            return True, abs(blackout) * blackout_penalty
+            return True, float(out["blackout_penalty"])
 
         projected_balance = self.balance + out["grid_financial_delta"]
         if projected_balance < 0:
             bankruptcy_penalty = float(
-                self.system.penalties.get("bankruptcy_penalty_per_kwh", 10.0)
+                self.system.penalties["bankruptcy_penalty_per_kwh"]
             )
-            return True, abs(projected_balance) * bankruptcy_penalty
+            penalty = abs(projected_balance) * bankruptcy_penalty
+            return True, penalty
 
         return False, 0.0
-
-    def _action_variation_penalty(self, action: dict, previous_action: dict) -> float:
-        variation_rate = float(
-            self.system.penalties.get("action_variation_penalty_per_unit", 0.0)
-        )
-        if variation_rate <= 0.0:
-            return 0.0
-        if not previous_action:
-            return 0.0
-
-        current_vec, bounds_vec = self._flatten_action(action)
-        previous_vec, previous_bounds = self._flatten_action(previous_action)
-        if current_vec.size == 0 or previous_vec.size == 0:
-            return 0.0
-        if current_vec.shape != previous_vec.shape or bounds_vec.shape != previous_bounds.shape:
-            return 0.0
-
-        scale = np.maximum(bounds_vec, 1e-6)
-        normalized_delta = np.abs(current_vec - previous_vec) / scale
-        return variation_rate * float(np.mean(normalized_delta))
-
-    def _flatten_action(self, action: dict) -> tuple[np.ndarray, np.ndarray]:
-        values: list[float] = []
-        bounds: list[float] = []
-
-        def recurse(space: spaces.Space, value):
-            if isinstance(space, spaces.Dict) and isinstance(value, dict):
-                for key in sorted(space.spaces.keys()):
-                    if key not in value:
-                        continue
-                    recurse(space.spaces[key], value[key])
-                return
-
-            if isinstance(space, spaces.Box):
-                arr = np.asarray(value, dtype=np.float32).reshape(-1)
-                span = np.asarray(space.high - space.low, dtype=np.float32).reshape(-1)
-                values.extend(arr.tolist())
-                bounds.extend(span.tolist())
-
-        recurse(self.action_space, action)
-        return np.asarray(values, dtype=np.float32), np.asarray(bounds, dtype=np.float32)

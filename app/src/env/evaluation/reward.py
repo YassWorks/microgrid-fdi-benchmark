@@ -2,11 +2,11 @@ from typing import Any
 
 
 def compute_reward(out: dict[str, Any]) -> float:
-    price = float(out.get("price", 0.0))
-    curtailment_rate = float(out.get("curtailment_penalty_rate", 0.0))
-    curtailment_price_reference = float(out.get("curtailment_price_reference", 0.2))
+    price = float(out["price"])
+    curtailment_rate = float(out["curtailment_penalty_rate"])
+    curtailment_price_reference = float(out["curtailment_price_reference"])
     curtailment_price_sensitivity = float(
-        out.get("curtailment_price_sensitivity", 0.5)
+        out["curtailment_price_sensitivity"]
     )
 
     price_multiplier = 1.0
@@ -24,4 +24,5 @@ def compute_reward(out: dict[str, Any]) -> float:
         - contextual_curtailment_penalty
         - float(out["battery_degradation_penalty"])
         - float(out["grid_exchange_penalty"])
+        - float(out["action_variation_penalty"])
     )

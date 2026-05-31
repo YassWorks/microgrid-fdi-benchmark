@@ -43,6 +43,8 @@ def test_step_has_expected_contract_keys(env):
         "battery_degradation_penalty",
         "grid_exchange_penalty",
         "blackout",
+        "blackout_penalty",
+        "action_variation_penalty",
         "observation",
         "reward",
         "component_results",

@@ -2,7 +2,7 @@
 
 **Can Reinforcement Learning outperform Operational Research in microgrid EMS control under cyber attacks?**
 
-> **Authors:** Mohamed Yassine Kallel & Ayman Abid  
+> **Authors:** Mohamed Yassine Kallel & Aymen Abid  
 > **Term:** Spring 2026
 
 ---

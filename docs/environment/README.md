@@ -44,7 +44,7 @@ File: `app/src/env/composite/microgrid_system.py`
   - `max_import_kw`, `max_export_kw`
   - `attacker: BaseAttacker | None`
 - `reset(ctx)` propagates to all components.
-- `step(ctx, action)` returns:
+- `step(ctx, action, previous_action=None)` returns:
 
 ~~~python
 {
@@ -60,6 +60,8 @@ File: `app/src/env/composite/microgrid_system.py`
     "battery_degradation_penalty": float,
     "grid_exchange_penalty": float,
     "blackout": float,
+    "blackout_penalty": float,
+    "action_variation_penalty": float,
     "observation": dict,
     "component_results": dict[str, dict],
     "reward": float,
@@ -108,13 +110,20 @@ reward = (
     - curtailment_penalty
     - battery_degradation_penalty
     - grid_exchange_penalty
+    - action_variation_penalty
 )
 ~~~
 
 - `grid_financial_delta = export_revenue - import_cost`
-- `curtailment_penalty`: cost of wasted renewable energy
+- `curtailment_penalty`: cost of wasted renewable energy, scaled by price.
 - `battery_degradation_penalty`: `abs(p_battery) * rate`
 - `grid_exchange_penalty`: `abs(p_grid) * rate` (incentivizes islanding)
+- `action_variation_penalty`: penalizes large changes from one action to the next to encourage smooth policies.
+
+**How the curtailment penalty works:**
+- Low price → normal curtailment penalty.
+- High price (above `curtailment_price_reference`) → stronger curtailment penalty.
+- This teaches the policy to preserve renewable energy when it is economically valuable.
 
 ---
 
@@ -284,6 +293,21 @@ File: `app/src/utils/component_factory.py`
 - `build_env(config, render_mode=None)`: creates `MicrogridEnv`.
 - `build_ems(config)`: creates `RLEMS` or `DeterministicEMS` based on YAML. For deterministic mode it also reads the top-level `solver` block and passes penalties.
 
+### Penalty configuration keys
+
+These keys live under the `penalties:` block in `app/src/config/components.yml`.
+
+| Key | Purpose |
+| --- | --- |
+| `blackout_penalty_per_kwh` | Penalizes unmet demand very strongly. |
+| `bankruptcy_penalty_per_kwh` | Penalizes negative financial balance. |
+| `action_variation_penalty_per_unit` | Penalizes rapid action changes. |
+| `curtailment_penalty_per_kwh` | Penalizes renewable energy that is not used. |
+| `curtailment_price_reference` | Price threshold used to scale curtailment penalty. |
+| `curtailment_price_sensitivity` | Controls how much the curtailment penalty grows when price is above the reference. |
+| `battery_degradation_penalty_per_kwh` | Penalizes battery usage to reduce unnecessary cycling. |
+| `grid_exchange_penalty_per_kwh` | Penalizes heavy import/export reliance. |
+
 ---
 
 ## 5. Data Flow at Each Step
@@ -430,7 +454,8 @@ uv run pytest -q
 ## 10. Known Behavioral Notes
 
 - `grid_power` in info may differ from the EMS's requested `grid.p_set` because the imbalance resolver overrides it.
-- Blackout terminates the episode immediately with a large penalty.
+- **Blackout** (supply < demand) terminates the episode immediately. The penalty is computed system-side and applied env-side.
+- **Bankruptcy** (balance < 0) also terminates immediately with a penalty proportional to the shortfall.
 - Battery discharge is physically blocked when `SOC <= min_discharge_soc`, even if the EMS requests it.
 - Generation curtailment occurs when surplus exceeds `max_export + battery charge headroom`.
 

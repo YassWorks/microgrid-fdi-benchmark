@@ -1,8 +1,6 @@
-"""Train the SAC policy used by the microgrid EMS."""
+# use `uv run -m app.src.rl.models.sac_agent` in root dir to get the models
 
 from __future__ import annotations
-
-import os
 
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
@@ -31,9 +29,7 @@ from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 logger = get_logger(__name__)
 settings = get_settings()
 
-DEFAULT_TOTAL_TIMESTEPS = int(os.getenv("SAC_TOTAL_TIMESTEPS", "100000"))
-DEFAULT_SMOOTHING_ALPHA = float(os.getenv("SAC_ACTION_SMOOTHING_ALPHA", "0.7"))
-
+# Training defaults are provided via `settings`.
 try:
     import tensorboard
 
@@ -65,7 +61,9 @@ def make_env():
     env = MicrogridEnv(system=system)
 
     env = MicrogridActionWrapper(env)
-    env = MicrogridActionSmoothingWrapper(env, smoothing_alpha=DEFAULT_SMOOTHING_ALPHA)
+    env = MicrogridActionSmoothingWrapper(
+        env, smoothing_alpha=settings.default_smoothing_alpha
+    )
     env = MicrogridObsWrapper(env)
 
     return env
@@ -105,7 +103,6 @@ def run():
             settings.default_paths["tensorboard"] if HAS_TENSORBOARD else None
         ),
     )
-
     # Attempt to warm-start from BC model if path is provided and file exists.
     bc_path = _resolve_bc_pretrain_path(conf)
     if bc_path and os.path.exists(bc_path):
@@ -134,8 +131,7 @@ def run():
         except Exception as exc:
             logger.warning(f"Failed to warm-start from BC model '{bc_path}': {exc}")
 
-
-    model.learn(total_timesteps=DEFAULT_TOTAL_TIMESTEPS, progress_bar=True)
+    model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=True)
 
     save_model(model)
     save_normalizer(normalized_env)
