@@ -140,7 +140,9 @@ class MicrogridSystem:
                 0.0, (price / curtailment_price_reference) - 1.0
             )
         # incentive to not waste green energy
-        curtailment_penalty = curtailed * curtailment_rate * curtailment_price_multiplier
+        curtailment_penalty = (
+            curtailed * curtailment_rate * curtailment_price_multiplier
+        )
 
         battery_degradation_rate = self.penalties["battery_degradation_penalty_per_kwh"]
         battery_degradation_penalty = abs(p_battery) * battery_degradation_rate
@@ -157,7 +159,9 @@ class MicrogridSystem:
             result = physical_results[name]
             component_results[name] = dict(result)
 
-        blackout_penalty_rate = float(self.penalties.get("blackout_penalty_per_kwh", 0.0))
+        blackout_penalty_rate = float(
+            self.penalties["blackout_penalty_per_kwh"]
+        )
         blackout_penalty = blackout * blackout_penalty_rate
 
         action_variation_penalty = self._action_variation_penalty(
@@ -352,9 +356,7 @@ class MicrogridSystem:
     def _action_variation_penalty(
         self, action: dict, previous_action: dict | None
     ) -> float:
-        variation_rate = float(
-            self.penalties.get("action_variation_penalty_per_unit", 0.0)
-        )
+        variation_rate = float(self.penalties["action_variation_penalty_per_unit"])
         if variation_rate <= 0.0:
             return 0.0
         if not previous_action:

@@ -29,12 +29,10 @@ class MyopicLPSolver(BaseSolver):
         stored_energy_bonus_rate: float = 0.15,
     ):
         self.penalties = penalties or {}
-        self.battery_degradation_rate = self.penalties.get(
-            "battery_degradation_penalty_per_kwh", 0.05
-        )
-        self.grid_exchange_rate = self.penalties.get(
-            "grid_exchange_penalty_per_kwh", 0.02
-        )
+        self.battery_degradation_rate = self.penalties[
+            "battery_degradation_penalty_per_kwh"
+        ]
+        self.grid_exchange_rate = self.penalties["grid_exchange_penalty_per_kwh"]
         self.bonus_rate = stored_energy_bonus_rate
 
     def solve(self, observation: dict, component_types: dict[str, str]) -> dict:

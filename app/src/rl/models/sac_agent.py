@@ -6,8 +6,6 @@ from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from stable_baselines3.common.env_checker import check_env
 
-import torch
-
 from app.src.config.component_registry import load_config
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.microgrid import MicrogridEnv
@@ -29,7 +27,7 @@ from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 logger = get_logger(__name__)
 settings = get_settings()
 
-# Training defaults are provided via `settings`.
+
 try:
     import tensorboard
 
@@ -38,11 +36,6 @@ except ImportError:
     HAS_TENSORBOARD = False
     logger.warning("tensorboard not installed; training will proceed without logging.")
 
-def _resolve_bc_pretrain_path(conf: dict) -> str | None:
-    path = conf.get("trainer", {}).get("config", {}).get("bc_pretrain_path")
-    if not path:
-        return None
-    return path if os.path.isabs(path) else os.path.abspath(path)
 
 def make_env():
     conf = load_config()
@@ -54,8 +47,8 @@ def make_env():
     system = MicrogridSystem(
         components=comps,
         penalties=penalties,
-        max_import_kw=float(grid.get("max_import_kw", 100.0)),
-        max_export_kw=float(grid.get("max_export_kw", 100.0)),
+        max_import_kw=float(grid["max_import_kw"]),
+        max_export_kw=float(grid["max_export_kw"]),
         attacker=attacker,
     )
     env = MicrogridEnv(system=system)
@@ -103,35 +96,8 @@ def run():
             settings.default_paths["tensorboard"] if HAS_TENSORBOARD else None
         ),
     )
-    # Attempt to warm-start from BC model if path is provided and file exists.
-    bc_path = _resolve_bc_pretrain_path(conf)
-    if bc_path and os.path.exists(bc_path):
-        try:
-            bc_state = torch.load(bc_path, map_location="cpu")
-            policy_state = model.policy.state_dict()
 
-            used_bc_keys = set()
-            replaced = 0
-
-            # For each parameter in the SB3 policy, try to find a BC tensor with the same shape.
-            for pk, pv in list(policy_state.items()):
-                for bk, bv in bc_state.items():
-                    if bk in used_bc_keys:
-                        continue
-                    if tuple(bv.shape) == tuple(pv.shape):
-                        policy_state[pk] = bv.clone()
-                        used_bc_keys.add(bk)
-                        replaced += 1
-                        break
-
-            model.policy.load_state_dict(policy_state, strict=False)
-            logger.info(
-                f"Warm-started SAC policy from BC model '{bc_path}': {replaced} tensors copied."
-            )
-        except Exception as exc:
-            logger.warning(f"Failed to warm-start from BC model '{bc_path}': {exc}")
-
-    model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=True)
+    model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=False)
 
     save_model(model)
     save_normalizer(normalized_env)

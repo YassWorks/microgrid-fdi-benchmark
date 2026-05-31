@@ -94,21 +94,14 @@ class MicrogridEnv(gym.Env):
         self.time += 1
         ctx = self._build_step_context()
 
-        # Step the underlying system, providing previous action so the
-        # system can compute action variation penalties consistently.
         out = self.system.step(ctx, action, previous_action=self._last_action)
+        
+        self.balance += out["grid_financial_delta"]
 
-        # Financial accounting
-        self.balance += out.get("grid_financial_delta", 0.0)
-
-        # Termination checks (blackout / bankruptcy)
         terminated, termination_penalty = self._termination_from_limits(out)
         truncated = self.time >= self.episode_horizon
 
-        # The system returns a base reward (which already includes
-        # action variation penalty). We only subtract termination penalty
-        # at the environment level.
-        base_reward = float(out.get("reward", 0.0))
+        base_reward = float(out["reward"])
         reward = base_reward - termination_penalty
 
         out["termination_penalty"] = termination_penalty
@@ -117,7 +110,7 @@ class MicrogridEnv(gym.Env):
         # expose reward components for debugging/monitoring
         out["reward_components"] = {
             "base_reward": base_reward,
-            "action_variation_penalty": float(out.get("action_variation_penalty", 0.0)),
+            "action_variation_penalty": float(out["action_variation_penalty"]),
             "termination_penalty": termination_penalty,
         }
 
@@ -127,9 +120,9 @@ class MicrogridEnv(gym.Env):
         self._last_action = action
         self._last_reward = reward
 
-        obs = self._build_observation(out.get("observation", {}))
+        obs = self._build_observation(out["observation"])
 
-        # Store for renderer
+        # store for renderer
         self._last_output = out
 
         if self.render_mode is not None:
@@ -287,7 +280,8 @@ class MicrogridEnv(gym.Env):
         return obs
 
     def _build_action_history_space(self, space: spaces.Space, length: int) -> spaces.Space:
-        """Return a space describing a history of `length` actions matching `space`.
+        """
+        Return a space describing a history of `length` actions matching `space`.
 
         For Boxes the returned Box has leading dimension `length`.
         For Dicts the function recurses.
@@ -309,7 +303,8 @@ class MicrogridEnv(gym.Env):
         raise TypeError(f"Unsupported action space type: {type(space)}")
 
     def _build_action_history_obs_list(self, values: list, space: spaces.Space, length: int):
-        """Construct an observation object representing the last `length` actions.
+        """
+        Construct an observation object representing the last `length` actions.
 
         `values` is a list of action dicts (most recent last). Missing entries are zero-filled.
         """
