@@ -7,7 +7,7 @@ import gymnasium as gym
 class MicrogridActionSmoothingWrapper(gym.ActionWrapper):
     """Apply exponential smoothing to SAC actions before they reach the EMS."""
 
-    def __init__(self, env, smoothing_alpha: float = 0.35):
+    def __init__(self, env, smoothing_alpha: float = 0.7):
         super().__init__(env)
 
         if not 0.0 < smoothing_alpha <= 1.0:
