@@ -21,6 +21,8 @@ _NON_SPOOFABLE_CONTAINERS = frozenset({"action_history"})
 
 
 class RLAttacker(BaseAttacker):
+    observation_attack_scope = "env"
+
     def __init__(
         self,
         enabled_surfaces: list[str] | None = None,
@@ -37,6 +39,8 @@ class RLAttacker(BaseAttacker):
         self._vec_normalize: VecNormalize | None = None
         self._obs_structure: dict[str, Any] | None = None
         self._vec_normalize_path: str | None = None
+        self._model_obs_dim: int | None = None
+        self._model_action_dim: int | None = None
 
         if model_path:
             path = Path(model_path)
@@ -48,6 +52,9 @@ class RLAttacker(BaseAttacker):
             if not Path(vec_normalize_path).exists():
                 raise FileNotFoundError(f"Attacker VecNormalize not found: {vec_normalize_path}")
             self._vec_normalize_path = vec_normalize_path
+
+    def reset(self, ctx: dict | None = None) -> None:
+        self._delta_history.clear()
 
     def attack_action(self, ctx: dict, action: dict) -> dict:
         return action  # design decision: adversarial RL will only attack observations
@@ -95,7 +102,9 @@ class RLAttacker(BaseAttacker):
                 leaf_key = path[-1] if path else ""
                 container_keys = {p for p in path if p in _NON_SPOOFABLE_CONTAINERS}
                 if leaf_key in _SPOOFABLE_LEAF_KEYS and not container_keys:
-                    spoofable_indices.extend(range(index_counter, index_counter + flat_size))
+                    spoofable_indices.extend(
+                        range(index_counter, index_counter + flat_size)
+                    )
                     spoofable_slices.append((index_counter, flat_size, path))
                 index_counter += flat_size
 
@@ -112,23 +121,38 @@ class RLAttacker(BaseAttacker):
         if self._policy is None:
             return
         M = self._obs_structure["spoofable_count"]
-        expected_obs_dim = self._obs_structure["total_dims"] + self._k * M
+        expected_obs_dim = self._expected_obs_dim()
 
         policy_obs_shape = self._policy.observation_space.shape
         policy_action_shape = self._policy.action_space.shape
+        self._model_obs_dim = (
+            policy_obs_shape[0] if policy_obs_shape is not None else None
+        )
+        self._model_action_dim = (
+            policy_action_shape[0] if policy_action_shape is not None else None
+        )
 
         if policy_obs_shape is not None and policy_obs_shape[0] != expected_obs_dim:
             raise ValueError(
-                f"RLAttacker policy expects obs dim {policy_obs_shape[0]} "
-                f"but computed {expected_obs_dim} (N={self._obs_structure['total_dims']}, "
-                f"k={self._k}, M={M})"
+                "RLAttacker policy observation dimension mismatch: "
+                f"policy expects {policy_obs_shape[0]}, current environment builds "
+                f"{expected_obs_dim} (N={self._obs_structure['total_dims']}, "
+                f"k={self._k}, M={M}). Use an attacker model trained with the same "
+                "components, observation history, and observation scope."
             )
 
         if policy_action_shape is not None and policy_action_shape[0] != M:
             raise ValueError(
-                f"RLAttacker policy expects action dim {policy_action_shape[0]} "
-                f"but computed M={M} (spoofable dimensions)"
+                "RLAttacker policy action dimension mismatch: "
+                f"policy emits {policy_action_shape[0]}, current observation has "
+                f"{M} spoofable dimensions."
             )
+
+    def _expected_obs_dim(self) -> int:
+        return (
+            self._obs_structure["total_dims"]
+            + self._k * self._obs_structure["spoofable_count"]
+        )
 
     def _flatten_obs(self, obs: dict) -> np.ndarray:
         flat: list[float] = []
@@ -145,7 +169,7 @@ class RLAttacker(BaseAttacker):
 
     def _build_attacker_obs(self, flat_obs: np.ndarray) -> np.ndarray:
         parts = [flat_obs]
-        history = self._delta_history[-self._k:]
+        history = self._delta_history[-self._k :]
         pad_count = self._k - len(history)
         M = self._obs_structure["spoofable_count"]
         for _ in range(pad_count):
@@ -158,16 +182,21 @@ class RLAttacker(BaseAttacker):
         if self._vec_normalize is not None or self._vec_normalize_path is None:
             return
         from pathlib import Path
+
         path = Path(self._vec_normalize_path)
         if not path.exists():
             raise FileNotFoundError(f"VecNormalize not found: {path}")
-        obs_dim = self._obs_structure["total_dims"] + self._k * self._obs_structure["spoofable_count"]
+        obs_dim = self._model_obs_dim or self._expected_obs_dim()
 
         class _DummyObsEnv(gym.Env):
-            observation_space = spaces.Box(-np.inf, np.inf, (obs_dim,), dtype=np.float32)
+            observation_space = spaces.Box(
+                -np.inf, np.inf, (obs_dim,), dtype=np.float32
+            )
             action_space = spaces.Box(-np.inf, np.inf, (1,), dtype=np.float32)
+
             def reset(self, **kwargs):
                 return np.zeros(obs_dim, dtype=np.float32), {}
+
             def step(self, action):
                 return np.zeros(obs_dim, dtype=np.float32), 0.0, False, False, {}
 
@@ -193,10 +222,14 @@ class RLAttacker(BaseAttacker):
             else:
                 leaf_name = k
                 container_keys = {k}
-                if leaf_name in _SPOOFABLE_LEAF_KEYS and not (container_keys & _NON_SPOOFABLE_CONTAINERS):
+                if leaf_name in _SPOOFABLE_LEAF_KEYS and not (
+                    container_keys & _NON_SPOOFABLE_CONTAINERS
+                ):
                     arr = np.asarray(v, dtype=np.float32)
                     n = arr.size
-                    perturbed = arr + delta[delta_idx:delta_idx + n].reshape(arr.shape)
+                    perturbed = arr + delta[delta_idx : delta_idx + n].reshape(
+                        arr.shape
+                    )
                     result[k] = perturbed.astype(np.float32)
                     delta_idx += n
                 else:
@@ -217,10 +250,14 @@ class RLAttacker(BaseAttacker):
                 result[k] = inner
             else:
                 all_keys = parent_keys | {k}
-                if k in _SPOOFABLE_LEAF_KEYS and not (all_keys & _NON_SPOOFABLE_CONTAINERS):
+                if k in _SPOOFABLE_LEAF_KEYS and not (
+                    all_keys & _NON_SPOOFABLE_CONTAINERS
+                ):
                     arr = np.asarray(v, dtype=np.float32)
                     n = arr.size
-                    perturbed = arr + delta[delta_idx:delta_idx + n].reshape(arr.shape)
+                    perturbed = arr + delta[delta_idx : delta_idx + n].reshape(
+                        arr.shape
+                    )
                     result[k] = perturbed.astype(np.float32)
                     delta_idx += n
                 else:

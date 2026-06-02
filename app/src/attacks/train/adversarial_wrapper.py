@@ -11,25 +11,18 @@ from app.src.attacks.rl_attacker import (
 )
 
 
-_GLOBAL_OBS_KEYS = frozenset({
-    "time_of_day_sin", "time_of_day_cos", "episode_progress",
-    "balance", "reward_history", "max_import_kw", "max_export_kw",
-    "action_history",
-})
-
-
 class AdversarialAttackWrapper(gym.Env):
     """
     Wraps a MicrogridEnv + frozen victim EMS into a Gymnasium environment
     for training an RL-based attacker policy via SB3.
 
-    The attacker operates on the same observation scope that
-    ``MicrogridSystem._apply_observation_attack`` sees at inference time
-    — raw component observations without global/time/history keys.
+    The attacker operates on the same flattened observation scope used at
+    inference time by ``RLAttacker``: the full observation vector plus a
+    history of past attack deltas.
 
     Attacker policy observation:
         Box(N + k*M,)
-        [flat_component_obs (N), delta_t-1 (M), ..., delta_t-k (M)]
+        [flat_full_obs (N), delta_t-1 (M), ..., delta_t-k (M)]
 
     Attacker policy action:
         Box(-max_delta, +max_delta, (M,))
@@ -75,17 +68,20 @@ class AdversarialAttackWrapper(gym.Env):
     def reset(self, **kwargs):
         self._true_obs, info = self._inner_env.reset(**kwargs)
         self._delta_history.clear()
+        if hasattr(self._victim_ems, "reset"):
+            self._victim_ems.reset()
 
         if self._attacker_utils is None:
-            raw_obs = _strip_global(self._true_obs)
             self._attacker_utils = RLAttacker(
                 enabled_surfaces=["observation"],
                 k_history=self._k,
                 max_delta=self._max_delta,
             )
             self._attacker_utils._obs_structure = (
-                self._attacker_utils._build_obs_structure(raw_obs)
+                self._attacker_utils._build_obs_structure(self._true_obs)
             )
+        else:
+            self._attacker_utils.reset()
 
         return self._build_attacker_obs(), info
 
@@ -115,20 +111,19 @@ class AdversarialAttackWrapper(gym.Env):
     # ------------------------------------------------------------------
 
     def _build_attacker_obs(self) -> np.ndarray:
-        raw = _strip_global(self._true_obs)
-        flat = self._attacker_utils._flatten_obs(raw)
+        flat = self._attacker_utils._flatten_obs(self._true_obs)
         parts = [flat]
-        for h in self._delta_history[-self._k :]:
-            parts.append(h)
-        pad = self._k - len(self._delta_history)
+        history = self._delta_history[-self._k :]
+        pad = self._k - len(history)
         for _ in range(pad):
             parts.append(np.zeros(self._M, dtype=np.float32))
+        for h in history:
+            parts.append(h)
         return np.concatenate(parts)
 
     @staticmethod
     def _compute_structure(obs_space):
-        """Walk the Dict observation-space tree to count total and spoofable dims,
-        excluding global-level keys that the attacker never sees at inference."""
+        """Walk the Dict observation-space tree to count total and spoofable dims."""
         total = 0
         spoofable = 0
 
@@ -136,8 +131,6 @@ class AdversarialAttackWrapper(gym.Env):
             nonlocal total, spoofable
             if isinstance(space, spaces.Dict):
                 for k in sorted(space.spaces.keys()):
-                    if not path and k in _GLOBAL_OBS_KEYS:
-                        continue
                     walk(space.spaces[k], path + (k,))
             elif isinstance(space, spaces.Box):
                 dim = int(np.prod(space.shape))
@@ -149,7 +142,3 @@ class AdversarialAttackWrapper(gym.Env):
 
         walk(obs_space)
         return total, spoofable
-
-
-def _strip_global(obs: dict) -> dict:
-    return {k: v for k, v in obs.items() if k not in _GLOBAL_OBS_KEYS}

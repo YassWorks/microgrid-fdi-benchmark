@@ -9,13 +9,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from stable_baselines3.common.env_checker import check_env
 
 from app.src.config.component_registry import load_config
-from app.src.env.composite.microgrid_system import MicrogridSystem
-from app.src.env.microgrid import MicrogridEnv
-from app.src.utils.component_factory import (
-    build_attacker,
-    build_components,
-    build_penalties,
-)
+from app.src.utils.component_factory import build_env
 from app.src.utils.model_saver import save_model, save_normalizer
 from app.src.utils.settings import get_settings
 from app.src.utils.logger import get_logger
@@ -41,19 +35,7 @@ except ImportError:
 
 def make_env():
     conf = load_config()
-    comps = build_components(conf)
-    penalties = build_penalties(conf)
-    attacker = build_attacker(conf)
-
-    grid = conf.get("grid", {})
-    system = MicrogridSystem(
-        components=comps,
-        penalties=penalties,
-        max_import_kw=float(grid["max_import_kw"]),
-        max_export_kw=float(grid["max_export_kw"]),
-        attacker=attacker,
-    )
-    env = MicrogridEnv(system=system)
+    env = build_env(conf, attacker=None)
 
     env = MicrogridActionWrapper(env)
     env = MicrogridActionSmoothingWrapper(
@@ -107,8 +89,11 @@ def run():
 
     model.learn(total_timesteps=settings.default_total_timesteps, progress_bar=True)
 
-    save_model(model)
-    save_normalizer(normalized_env)
+    import time
+
+    timestamp = time.strftime("%Y%m%d%H%M%S")
+    save_model(model, timestamp=timestamp)
+    save_normalizer(normalized_env, timestamp=timestamp)
     logger.info("SAC agent training completed and models saved.")
 
 

@@ -7,8 +7,8 @@ from app.src.utils.settings import get_settings
 settings = get_settings()
 
 
-def save_model(model):
-    timestamp = time.strftime("%Y%m%d%H%M%S")
+def save_model(model, timestamp: str | None = None) -> Path:
+    timestamp = timestamp or time.strftime("%Y%m%d%H%M%S")
     models_dir = settings.default_paths["models"]
     os.makedirs(models_dir, exist_ok=True)
     file_location = (
@@ -16,10 +16,11 @@ def save_model(model):
     )
 
     model.save(file_location)
+    return file_location
 
 
-def save_normalizer(env):
-    timestamp = time.strftime("%Y%m%d%H%M%S")
+def save_normalizer(env, timestamp: str | None = None) -> Path:
+    timestamp = timestamp or time.strftime("%Y%m%d%H%M%S")
     models_dir = settings.default_paths["models"]
     os.makedirs(models_dir, exist_ok=True)
     file_location = (
@@ -27,3 +28,4 @@ def save_normalizer(env):
     )
 
     env.save(file_location)
+    return file_location

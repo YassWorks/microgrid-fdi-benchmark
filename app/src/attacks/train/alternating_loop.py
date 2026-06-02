@@ -12,7 +12,6 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from app.src.attacks.rl_attacker import RLAttacker
 from app.src.attacks.train.adversarial_wrapper import AdversarialAttackWrapper
 from app.src.config.component_registry import load_config
-from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.components.ems.rl_ems import RLEMS
 from app.src.env.microgrid import MicrogridEnv
 from app.src.rl.wrappers.action_smoothing_wrapper import (
@@ -20,7 +19,7 @@ from app.src.rl.wrappers.action_smoothing_wrapper import (
 )
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
-from app.src.utils.component_factory import build_components, build_penalties
+from app.src.utils.component_factory import build_env
 from app.src.utils.logger import get_logger
 from app.src.utils.settings import get_settings
 
@@ -49,17 +48,7 @@ _DEFAULT_CONFIG = {
 
 
 def _make_clean_env(config: dict) -> MicrogridEnv:
-    comps = build_components(config)
-    penalties = build_penalties(config)
-    grid = config["grid"]
-    system = MicrogridSystem(
-        components=comps,
-        penalties=penalties,
-        max_import_kw=float(grid["max_import_kw"]),
-        max_export_kw=float(grid["max_export_kw"]),
-        attacker=None,
-    )
-    return MicrogridEnv(system=system)
+    return build_env(config, attacker=None)
 
 
 def _make_attacked_env(
@@ -76,17 +65,7 @@ def _make_attacked_env(
         k_history=k_history,
         max_delta=max_delta,
     )
-    comps = build_components(config)
-    penalties = build_penalties(config)
-    grid = config["grid"]
-    system = MicrogridSystem(
-        components=comps,
-        penalties=penalties,
-        max_import_kw=float(grid["max_import_kw"]),
-        max_export_kw=float(grid["max_export_kw"]),
-        attacker=attacker,
-    )
-    return MicrogridEnv(system=system)
+    return build_env(config, attacker=attacker)
 
 
 # ---------------------------------------------------------------------------

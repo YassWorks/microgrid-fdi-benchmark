@@ -1,5 +1,5 @@
-import numpy as np
 import gymnasium as gym
+import numpy as np
 from gymnasium import spaces
 
 
@@ -9,9 +9,9 @@ class MicrogridActionWrapper(gym.ActionWrapper):
     microgrid action dictionary expected by the environment.
 
     Each controllable device contributes exactly one scalar setpoint:
-        * Generation : ``intensity``  → sigmoid → [0, 1]
-        * Storage    : ``p_set``       → tanh  → [-1, 1] → scale to [low, high]
-        * Grid       : ``p_set``       → tanh  → [-1, 1] → scale to [low, high]
+        * Generation : ``intensity`` -> sigmoid -> [0, 1]
+        * Storage    : ``p_set`` -> tanh -> [-1, 1] -> scale to [low, high]
+        * Grid       : ``p_set`` -> tanh -> [-1, 1] -> scale to [low, high]
 
     The wrapper reads the bounds directly from ``env.action_space`` so it
     stays in sync with any component configuration changes.
@@ -52,12 +52,10 @@ class MicrogridActionWrapper(gym.ActionWrapper):
         for i, (comp_name, key, box) in enumerate(self.action_items):
             raw = action[i]
 
-            if box.low >= 0:
-                # Non-negative setpoint (e.g. intensity) -> sigmoid
+            if float(np.min(box.low)) >= 0.0:
                 value = box.low + self._sigmoid(raw) * (box.high - box.low)
             else:
-                # Signed setpoint (e.g. p_set) -> tanh then linear scale
-                norm = np.tanh(raw)  # [-1, 1]
+                norm = np.tanh(raw)
                 value = box.low + (norm + 1.0) / 2.0 * (box.high - box.low)
 
             if comp_name not in action_dict:
