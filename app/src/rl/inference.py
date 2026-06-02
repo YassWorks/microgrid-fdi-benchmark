@@ -91,6 +91,10 @@ class SacPolicyAdapter:
 
         self._vec_env = vec_env
 
+    def reset(self) -> None:
+        if self._smoothing_wrapper is not None:
+            self._smoothing_wrapper.reset_state()
+
     def predict(
         self, observation: dict, deterministic: bool = True
     ) -> PolicyPrediction:

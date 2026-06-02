@@ -17,8 +17,11 @@ class MicrogridActionSmoothingWrapper(gym.ActionWrapper):
         self._last_action: np.ndarray | None = None
 
     def reset(self, **kwargs):
-        self._last_action = None
+        self.reset_state()
         return self.env.reset(**kwargs)
+
+    def reset_state(self) -> None:
+        self._last_action = None
 
     def action(self, action):
         current = np.asarray(action, dtype=np.float32).flatten()
