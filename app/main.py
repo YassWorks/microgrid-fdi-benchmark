@@ -27,6 +27,8 @@ def main() -> None:
 
     for episode in range(episodes_count):
         obs, _ = env.reset()
+        if hasattr(ems, "reset"):
+            ems.reset()
 
         i = 0
         while True:

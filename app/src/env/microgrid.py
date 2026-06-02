@@ -31,7 +31,7 @@ class MicrogridEnv(gym.Env):
     def __init__(
         self,
         system: MicrogridSystem,
-        obs_history: int = 3,
+        obs_history: int = 1,
         episode_horizon: int = 720,
         max_import_kw: float = 100.0,
         max_export_kw: float = 100.0,
@@ -95,22 +95,33 @@ class MicrogridEnv(gym.Env):
         ctx = self._build_step_context()
 
         out = self.system.step(ctx, action, previous_action=self._last_action)
-        
+
         self.balance += out["grid_financial_delta"]
 
-        terminated, termination_penalty = self._termination_from_limits(out)
+        terminated, termination_penalty, termination_reason = (
+            self._termination_from_limits(out)
+        )
         truncated = self.time >= self.episode_horizon
 
         base_reward = float(out["reward"])
         reward = base_reward - termination_penalty
 
+        out["balance"] = float(self.balance)
+        out["termination_reason"] = termination_reason
         out["termination_penalty"] = termination_penalty
         out["reward"] = reward
 
         # expose reward components for debugging/monitoring
         out["reward_components"] = {
             "base_reward": base_reward,
+            "grid_financial_delta": float(out["grid_financial_delta"]),
+            "curtailment_penalty": float(out["curtailment_penalty"]),
+            "battery_degradation_penalty": float(out["battery_degradation_penalty"]),
+            "grid_exchange_penalty": float(out["grid_exchange_penalty"]),
             "action_variation_penalty": float(out["action_variation_penalty"]),
+            "soc_centering_penalty": float(out.get("soc_centering_penalty", 0.0)),
+            "balance_reserve_penalty": float(out.get("balance_reserve_penalty", 0.0)),
+            "battery_reserve_penalty": float(out.get("battery_reserve_penalty", 0.0)),
             "termination_penalty": termination_penalty,
         }
 
@@ -213,10 +224,14 @@ class MicrogridEnv(gym.Env):
             "time_of_day_cos": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
             "episode_progress": spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32),
             "balance": spaces.Box(-1e6, 1e6, shape=(1,), dtype=np.float32),
-            "reward_history": spaces.Box(-1e6, 1e6, shape=(self.obs_history,), dtype=np.float32),
+            "reward_history": spaces.Box(
+                -1e6, 1e6, shape=(self.obs_history,), dtype=np.float32
+            ),
             "max_import_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
             "max_export_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
-            "action_history": self._build_action_history_space(self.action_space, self.obs_history),
+            "action_history": self._build_action_history_space(
+                self.action_space, self.obs_history
+            ),
         }
 
         for name, comp in self.system.components.items():
@@ -253,7 +268,8 @@ class MicrogridEnv(gym.Env):
                 [self.balance / max(self.initial_balance, 1.0)], dtype=np.float32
             ),
             "reward_history": np.asarray(
-                list(self._reward_history) + [0.0] * max(0, self.obs_history - len(self._reward_history)),
+                list(self._reward_history)
+                + [0.0] * max(0, self.obs_history - len(self._reward_history)),
                 dtype=np.float32,
             ),
             "max_import_kw": np.array([self.max_import_kw], dtype=np.float32),
@@ -277,9 +293,19 @@ class MicrogridEnv(gym.Env):
                     for key in space.spaces
                 }
 
-        return obs
+        return self._apply_env_observation_attack(obs)
 
-    def _build_action_history_space(self, space: spaces.Space, length: int) -> spaces.Space:
+    def _apply_env_observation_attack(self, obs: dict) -> dict:
+        attacker = self.system.attacker
+        if attacker is None:
+            return obs
+        if getattr(attacker, "observation_attack_scope", "system") != "env":
+            return obs
+        return attacker.attack_observation(obs)
+
+    def _build_action_history_space(
+        self, space: spaces.Space, length: int
+    ) -> spaces.Space:
         """
         Return a space describing a history of `length` actions matching `space`.
 
@@ -299,10 +325,14 @@ class MicrogridEnv(gym.Env):
             new_shape = (length,) + space.shape
             low_rep = np.repeat(low.reshape((1,) + space.shape), length, axis=0)
             high_rep = np.repeat(high.reshape((1,) + space.shape), length, axis=0)
-            return spaces.Box(low=low_rep, high=high_rep, shape=new_shape, dtype=np.float32)
+            return spaces.Box(
+                low=low_rep, high=high_rep, shape=new_shape, dtype=np.float32
+            )
         raise TypeError(f"Unsupported action space type: {type(space)}")
 
-    def _build_action_history_obs_list(self, values: list, space: spaces.Space, length: int):
+    def _build_action_history_obs_list(
+        self, values: list, space: spaces.Space, length: int
+    ):
         """
         Construct an observation object representing the last `length` actions.
 
@@ -314,7 +344,9 @@ class MicrogridEnv(gym.Env):
 
         if isinstance(space, spaces.Dict):
             return {
-                key: self._build_action_history_obs_list([v.get(key) if v else None for v in seq], subspace, length)
+                key: self._build_action_history_obs_list(
+                    [v.get(key) if v else None for v in seq], subspace, length
+                )
                 for key, subspace in space.spaces.items()
             }
 
@@ -332,9 +364,15 @@ class MicrogridEnv(gym.Env):
         raise TypeError(f"Unsupported action space type: {type(space)}")
 
     def _build_step_context(self) -> dict:
-        return {"time": self.time, "rng": self.np_random, "dt_hours": 1.0}
+        return {
+            "time": self.time,
+            "rng": self.np_random,
+            "dt_hours": 1.0,
+            "balance": float(self.balance),
+            "initial_balance": float(self.initial_balance),
+        }
 
-    def _termination_from_limits(self, out: dict) -> tuple[bool, float]:
+    def _termination_from_limits(self, out: dict) -> tuple[bool, float, str | None]:
         """
         Check hard operational limits.
 
@@ -344,14 +382,13 @@ class MicrogridEnv(gym.Env):
         """
         blackout = float(out["blackout"])
         if blackout > 0:
-            return True, float(out["blackout_penalty"])
+            return True, float(out["blackout_penalty"]), "blackout"
 
-        projected_balance = self.balance + out["grid_financial_delta"]
-        if projected_balance < 0:
+        if self.balance < 0:
             bankruptcy_penalty = float(
                 self.system.penalties["bankruptcy_penalty_per_kwh"]
             )
-            penalty = abs(projected_balance) * bankruptcy_penalty
-            return True, penalty
+            penalty = abs(self.balance) * bankruptcy_penalty
+            return True, penalty, "bankruptcy"
 
-        return False, 0.0
+        return False, 0.0, None

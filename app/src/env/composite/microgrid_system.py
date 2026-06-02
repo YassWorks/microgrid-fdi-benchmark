@@ -4,7 +4,7 @@ from typing import Any
 import numpy as np
 
 from app.src.attacks.base import BaseAttacker
-from app.src.env.evaluation.reward import compute_reward
+from app.src.env.evaluation.reward import compute_dense_penalties, compute_reward
 from app.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -49,6 +49,8 @@ class MicrogridSystem:
     def reset(self, ctx: dict) -> None:
         for comp in self.components.values():
             comp.reset(ctx)
+        if self.attacker is not None:
+            self.attacker.reset(ctx)
 
     def step(
         self, ctx: dict, action: dict, previous_action: dict | None = None
@@ -88,6 +90,10 @@ class MicrogridSystem:
         p_gen = self._sum_by_type(physical_results, "generation", "power")
         p_load = self._sum_by_type(physical_results, "load", "power")
         p_battery = self._sum_by_type(physical_results, "storage", "power")
+        available_generation_power = self._sum_by_type(
+            physical_results, "generation", "available_power"
+        )
+        time_of_day = int(self._to_float(step_ctx.get("time", 0.0))) % 24
 
         grid_action = action["grid"]
         p_grid_set = self._to_float(grid_action["p_set"])
@@ -157,11 +163,43 @@ class MicrogridSystem:
             if comp.type == "external":
                 continue
             result = physical_results[name]
-            component_results[name] = dict(result)
+            result_copy = dict(result)
+            if comp.type == "storage":
+                result_copy["min_discharge_soc"] = float(comp.min_discharge_soc)
+                result_copy["full_soc_threshold"] = float(comp.full_soc_threshold)
+                result_copy["capacity_kwh"] = float(comp.capacity_kwh)
+            component_results[name] = result_copy
 
-        blackout_penalty_rate = float(
-            self.penalties["blackout_penalty_per_kwh"]
+        current_balance = self._to_float(step_ctx.get("balance", 0.0))
+        initial_balance = self._to_float(
+            step_ctx.get("initial_balance", self.penalties.get("initial_balance", 0.0))
         )
+        projected_balance = current_balance + grid_financial_delta
+
+        balance_reserve_floor_ratio = float(
+            self.penalties.get("balance_reserve_floor_ratio", 0.0)
+        )
+        balance_reserve_penalty_rate = float(
+            self.penalties.get("balance_reserve_penalty_per_unit", 0.0)
+        )
+
+        soc_centering_penalty_rate = float(
+            self.penalties.get("soc_centering_penalty_per_unit", 0.0)
+        )
+        battery_reserve_penalty_rate = float(
+            self.penalties.get("battery_reserve_penalty_per_kwh", 0.0)
+        )
+        battery_reserve_floor_ratio = float(
+            self.penalties.get("battery_reserve_floor_ratio", 0.0)
+        )
+        battery_reserve_gap_sensitivity = float(
+            self.penalties.get("battery_reserve_gap_sensitivity", 0.0)
+        )
+        battery_reserve_night_boost = float(
+            self.penalties.get("battery_reserve_night_boost", 0.0)
+        )
+
+        blackout_penalty_rate = float(self.penalties["blackout_penalty_per_kwh"])
         blackout_penalty = blackout * blackout_penalty_rate
 
         action_variation_penalty = self._action_variation_penalty(
@@ -174,6 +212,7 @@ class MicrogridSystem:
         out = {
             "generation": p_gen,
             "load_demand": p_load,
+            "available_generation_power": available_generation_power,
             "battery_power": p_battery,
             "grid_power": p_grid_actual,
             "curtailed_kwh": curtailed,
@@ -188,11 +227,23 @@ class MicrogridSystem:
             "grid_exchange_penalty": grid_exchange_penalty,
             "blackout": blackout,
             "blackout_penalty": blackout_penalty,
+            "current_balance": current_balance,
+            "initial_balance": initial_balance,
+            "projected_balance": projected_balance,
+            "balance_reserve_floor_ratio": balance_reserve_floor_ratio,
+            "balance_reserve_penalty_per_unit": balance_reserve_penalty_rate,
+            "soc_centering_penalty_per_unit": soc_centering_penalty_rate,
+            "battery_reserve_penalty_per_kwh": battery_reserve_penalty_rate,
+            "battery_reserve_floor_ratio": battery_reserve_floor_ratio,
+            "battery_reserve_gap_sensitivity": battery_reserve_gap_sensitivity,
+            "battery_reserve_night_boost": battery_reserve_night_boost,
+            "time": time_of_day,
             "action_variation_penalty": action_variation_penalty,
             "price": price,
             "observation": obs,
             "component_results": component_results,
         }
+        out.update(compute_dense_penalties(out))
         out["reward"] = compute_reward(out)
 
         return out
@@ -236,6 +287,8 @@ class MicrogridSystem:
 
     def _apply_observation_attack(self, obs: dict) -> dict:
         if self.attacker is None:
+            return obs
+        if getattr(self.attacker, "observation_attack_scope", "system") != "system":
             return obs
         return self.attacker.attack_observation(obs)
 
