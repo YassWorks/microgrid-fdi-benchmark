@@ -30,10 +30,10 @@ class MyopicLPSolver(BaseSolver):
     ):
         self.penalties = penalties or {}
         self.battery_degradation_rate = self.penalties.get(
-            "battery_degradation_penalty_per_kwh", 0.05
+            "battery_degradation_penalty_per_kwh", 0.0
         )
         self.grid_exchange_rate = self.penalties.get(
-            "grid_exchange_penalty_per_kwh", 0.02
+            "grid_exchange_penalty_per_kwh", 0.0
         )
         self.bonus_rate = stored_energy_bonus_rate
 

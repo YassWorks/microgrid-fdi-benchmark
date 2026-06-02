@@ -18,6 +18,9 @@ dependencies = [
     "ruff>=0.15.9",
     "stable-baselines3==2.8.0",
     "pygame==2.6.1",
+    "tqdm>=4.67.3",
+    "tensorboard>=2.20.0",
+    "rich>=15.0.0",
 ]
 
 [tool.uv.sources]

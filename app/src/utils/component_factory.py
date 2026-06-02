@@ -1,6 +1,7 @@
 import importlib
 
 from app.src.config.component_registry import (
+    ATTACKER_REGISTRY,
     COMPONENT_REGISTRY,
     COMPONENT_TYPE_MAP,
     EMS_REGISTRY,
@@ -13,6 +14,9 @@ def _import_from_path(class_path: str):
     module_path, class_name = class_path.rsplit(".", 1)
     module = importlib.import_module(module_path)
     return getattr(module, class_name)
+
+
+_CONFIG_ATTACKER = object()
 
 
 def build_penalties(config: dict) -> dict:
@@ -46,29 +50,65 @@ def build_components(config: dict) -> dict:
 
 
 def build_attacker(config: dict):
-    return None
+    attacker_conf = config.get("attacker")
+    if attacker_conf is None:
+        return None
+
+    if not attacker_conf.get("enabled", True):
+        return None
+
+    attacker_type = attacker_conf.get("type")
+    if attacker_type is None:
+        return None
+
+    cls = ATTACKER_REGISTRY.get(attacker_type)
+    if cls is None:
+        raise ValueError(
+            f"Unknown attacker type '{attacker_type}'. "
+            f"Available: {list(ATTACKER_REGISTRY.keys())}"
+        )
+
+    enabled_surfaces = attacker_conf.get("enabled_surfaces")
+    extra = {
+        k: v for k, v in attacker_conf.items()
+        if k not in ("type", "enabled", "enabled_surfaces")
+    }
+    return cls(enabled_surfaces=enabled_surfaces, **extra)
 
 
-def build_system(config: dict) -> MicrogridSystem:
+def build_system(
+    config: dict,
+    *,
+    attacker=_CONFIG_ATTACKER,
+) -> MicrogridSystem:
     comps = build_components(config)
     grid = config.get("grid", {})
+
+    if attacker is _CONFIG_ATTACKER:
+        attacker = build_attacker(config)
+
     return MicrogridSystem(
         components=comps,
         penalties=build_penalties(config),
         max_import_kw=float(grid.get("max_import_kw", 100.0)),
         max_export_kw=float(grid.get("max_export_kw", 100.0)),
-        attacker=build_attacker(config),
+        attacker=attacker,
     )
 
 
-def build_env(config: dict, render_mode: str | None = None) -> MicrogridEnv:
-    system = build_system(config)
+def build_env(
+    config: dict,
+    render_mode: str | None = None,
+    *,
+    attacker=_CONFIG_ATTACKER,
+) -> MicrogridEnv:
+    system = build_system(config, attacker=attacker)
     grid = config.get("grid", {})
     return MicrogridEnv(
         system=system,
-        max_import_kw=float(grid.get("max_import_kw")),
-        max_export_kw=float(grid.get("max_export_kw")),
-        initial_balance=float(grid.get("initial_balance")),
+        max_import_kw=float(grid.get("max_import_kw", 100.0)),
+        max_export_kw=float(grid.get("max_export_kw", 100.0)),
+        initial_balance=float(grid.get("initial_balance", 1000.0)),
         render_mode=render_mode,
     )
 

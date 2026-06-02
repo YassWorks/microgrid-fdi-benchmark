@@ -1,5 +1,4 @@
 from functools import lru_cache
-import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,7 +7,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    app_env: str = os.getenv("ENV", "development").lower()
+    app_env: str = "development"
 
     cache_dir: str = ".cache"
     models_dir: str = "models"
@@ -27,6 +26,9 @@ class Settings(BaseSettings):
     redis_host: str = "redis"
     redis_port: int = 6379
     redis_db: int = 0
+    
+    default_total_timesteps: int = 100000
+    default_smoothing_alpha: float = 0.7
 
     @property
     def redis_url(self) -> str:

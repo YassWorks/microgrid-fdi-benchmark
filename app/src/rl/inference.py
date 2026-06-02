@@ -9,6 +9,9 @@ import numpy as np
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
+from app.src.rl.wrappers.action_smoothing_wrapper import (
+    MicrogridActionSmoothingWrapper,
+)
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
 
@@ -42,6 +45,7 @@ class SacPolicyAdapter:
         self.model = model
         self.model_name = model_path.stem
         self._obs_wrapper: MicrogridObsWrapper | None = None
+        self._smoothing_wrapper: MicrogridActionSmoothingWrapper | None = None
         self._action_wrapper: MicrogridActionWrapper | None = None
         self._vec_env: VecNormalize | None = None
 
@@ -64,9 +68,11 @@ class SacPolicyAdapter:
         """Build the inference pipeline to bind wrappers and normalized vec"""
 
         action_wrapper = MicrogridActionWrapper(env)
-        obs_wrapper = MicrogridObsWrapper(action_wrapper)
+        smoothing_wrapper = MicrogridActionSmoothingWrapper(action_wrapper)
+        obs_wrapper = MicrogridObsWrapper(smoothing_wrapper)
 
         self._action_wrapper = action_wrapper
+        self._smoothing_wrapper = smoothing_wrapper
         self._obs_wrapper = obs_wrapper
 
         vec_env = DummyVecEnv([lambda: obs_wrapper])
@@ -84,6 +90,10 @@ class SacPolicyAdapter:
         vec_env.norm_reward = norm_reward
 
         self._vec_env = vec_env
+
+    def reset(self) -> None:
+        if self._smoothing_wrapper is not None:
+            self._smoothing_wrapper.reset_state()
 
     def predict(
         self, observation: dict, deterministic: bool = True
@@ -109,7 +119,8 @@ class SacPolicyAdapter:
             dtype=np.float32,
         ).reshape(-1)
 
-        action_dict = self._action_wrapper.action(action_vector)
+        smoothed_action_vector = self._smoothing_wrapper.action(action_vector)
+        action_dict = self._action_wrapper.action(smoothed_action_vector)
         return PolicyPrediction(
             normalized_observation=normalized_obs,
             action_vector=action_vector,

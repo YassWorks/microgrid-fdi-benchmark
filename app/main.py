@@ -1,4 +1,3 @@
-import json
 import time
 import warnings
 
@@ -10,6 +9,9 @@ warnings.filterwarnings(
 
 from app.src.config.component_registry import load_config
 from app.src.utils.component_factory import build_ems, build_env
+from app.src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 def main() -> None:
@@ -21,25 +23,26 @@ def main() -> None:
     if hasattr(ems, "bind_env"):  # for RL EMS
         ems.bind_env(env)
 
-    episode_length = 100
+    episodes_count = 100
 
-    for episode in range(episode_length):
+    for episode in range(episodes_count):
         obs, _ = env.reset()
+        if hasattr(ems, "reset"):
+            ems.reset()
 
         i = 0
         while True:
             action = ems.decide(obs)
-            obs, _, terminated, truncated, info = env.step(action)
-            # print("Episode {} Iteration {}".format(episode + 1, i))
-            # print(json.dumps(info, indent=2))
-            # print("--------------------------------------------\n")
+            obs, _, terminated, truncated, _ = env.step(action)
             i += 1
             if terminated or truncated:
-                print("Episode {} ended after {} timesteps".format(episode + 1, i))
+                logger.info(
+                    "Episode {} ended after {} timesteps".format(episode + 1, i)
+                )
                 break
 
-    print("Simulation complete. Window stays open for inspection.")
-    print("Close the window to exit.")
+    logger.info("Simulation complete. Window stays open for inspection.")
+    logger.info("Close the window to exit.")
     while True:
         try:
             env.render()

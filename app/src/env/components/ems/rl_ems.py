@@ -31,6 +31,10 @@ class RLEMS(BaseEMS):
         )
         self._bound = True
 
+    def reset(self) -> None:
+        if self._adapter is not None:
+            self._adapter.reset()
+
     def decide(self, observation: dict) -> dict:
         if not self._bound or self._adapter is None:
             raise RuntimeError(
