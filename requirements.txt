@@ -8,5 +8,5 @@ stable-baselines3==2.8.0
 gurobipy==13.0.2
 pygame==2.6.1
 tqdm==4.67.3
-tensorboard==2.20.0
+tensorboard==2.21.0
 rich==15.0.0
