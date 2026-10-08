@@ -1,4 +1,4 @@
-# use `uv run -m app.src.rl.models.sac_agent` in root dir to get the models
+# train with `python -m app.src.rl.models.sac_agent` from the repo root in a CUDA-enabled env
 
 from __future__ import annotations
 

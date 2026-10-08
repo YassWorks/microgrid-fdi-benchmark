@@ -21,7 +21,7 @@ def simple_component_types() -> dict[str, str]:
 
 @pytest.fixture
 def simple_observation() -> dict:
-    """A balanced midday scenario: solar = 50 kW, load = 30 kW."""
+    """A feasible scenario: solar = 50 kW, load = 30 kW."""
     return {
         "time_of_day_sin": np.array([0.0], dtype=np.float32),
         "time_of_day_cos": np.array([1.0], dtype=np.float32),
@@ -67,8 +67,8 @@ def bankruptcy_observation(simple_observation) -> dict:
     """
     obs = dict(simple_observation)
     obs["balance"] = np.array([1.0], dtype=np.float32)
-    # load = 100: need 50 import after solar (50) + battery (20) = 70
-    # cost = 50 * 0.2 = 10, but balance = 1 -> bankruptcy
+    # load = 100: solar (50) + battery (20) = 70, so 30 kW import
+    # cost = 30 * 0.2 = 6, but balance = 1 -> bankruptcy
     obs["load_1"] = {"power": np.array([100.0], dtype=np.float32)}
     return obs
 

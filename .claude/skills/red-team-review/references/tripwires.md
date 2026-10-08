@@ -10,6 +10,7 @@ Match the diff against these rows. A tripped wire means: run the deep check. Re-
 | `components.yml` `ems:` or `attacker:` model paths | Picks which results the paper describes | Both the `.zip` and its `_vecnormalize.pkl` exist and come from the same training run (same timestamp prefix) |
 | New or changed file in `models/` | Binary, unreviewable, 4 to 5 MB each | Referenced by `components.yml`? Otherwise it should not be committed |
 | `penalties:` values | Shapes the RL reward, so the attacker's objective (minus victim reward) too. The LP reads `battery_degradation_penalty_per_kwh` and `grid_exchange_penalty_per_kwh` | Saved models were trained on the old values; results are stale until retrained. Do RL and OR still optimize comparable economics? |
+| `components.yml` `grid:` `initial_balance`, or code that builds `MicrogridEnv` or `DeterministicEMS` outside `component_factory` | The env divides the balance by it for `obs["balance"]`; `component_factory.build_ems` passes it to the LP, which multiplies `obs["balance"]` back to money for its bankruptcy constraint | Env and LP get the same value? A `DeterministicEMS` built without it gets a scale of 1.0. LP fallback rate before and after (recipe 1) |
 
 ## Simulator
 
@@ -25,7 +26,7 @@ Match the diff against these rows. A tripped wire means: run the deep check. Re-
 
 | Diff signal | Why dangerous here | Deep check |
 |---|---|---|
-| `myopic_lp.py` | The OR baseline the whole comparison rests on. Known unit bug on `obs["balance"]` | Units of every observation field it reads (normalized vs raw). Fallback rate before and after (recipe 1) |
+| `myopic_lp.py` | The OR baseline the whole comparison rests on. It reads the normalized `obs["balance"]` and rescales it to money by `penalties["initial_balance"]`, which `component_factory.build_ems` injects | Units of every observation field it reads (normalized vs raw). Fallback rate before and after (recipe 1) |
 | Any wrapper in `app/src/rl/wrappers/` | The stack is built three times: `sac_agent.py`, `alternating_loop.py`, `inference.py:bind_env` | All three in sync, including `smoothing_alpha` (inference uses the default 0.7, training reads `.env`) |
 | `rl_ems.py`, `inference.py` | Deterministic policy at inference; smoothing state must reset per episode | `reset()` reaches the smoothing wrapper; `VecNormalize` loaded with `training=False` |
 
@@ -43,5 +44,5 @@ Match the diff against these rows. A tripped wire means: run the deep check. Re-
 | Diff signal | Why dangerous here | Deep check |
 |---|---|---|
 | `evaluation/robustness.py` metrics | These are the paper's numbers | Survival defined as reaching 720 steps everywhere? Means over episodes of different length flagged? Sibling metrics agree |
-| `app/tests/**` | CI runs only after merge to `main`, so a failing test never blocks a PR | Would the test fail if the fix were reverted? Run `uv run pytest -q` locally |
+| `app/tests/**` | CI (`.github/workflows/ci.yml`) runs ruff and pytest on every PR and on push to `main` | Would the test fail if the fix were reverted? Run `uv run pytest -q` locally |
 | `settings.py`, `.env.example` | `.env` overrides defaults silently; `.env.example` and `.env` disagree on `DEFAULT_TOTAL_TIMESTEPS` | Which value did the last training actually use? |

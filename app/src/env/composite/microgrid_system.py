@@ -21,15 +21,16 @@ class MicrogridSystem:
         * Generation  : positive  (source)
         * Battery > 0 : discharge (source)
         * Battery < 0 : charge    (sink)
-        * Grid    > 0 : import    (sink)
-        * Grid    < 0 : export    (source)
+        * Grid    > 0 : import    (source)
+        * Grid    < 0 : export    (sink)
         * Load    > 0 : demand    (sink)
 
-    The EMS controls solar intensity, battery p_set, and grid p_set.
-    The simulator steps all components, then resolves any imbalance by
-    adjusting the actual grid flow within limits. If grid limits are
-    insufficient, the residual causes curtailment (surplus) or blackout
-    (deficit).
+    The EMS controls generation intensity (solar and wind), battery p_set,
+    and grid p_set. The simulator steps all components, then resolves any
+    imbalance by adjusting the actual grid flow within limits. If grid
+    limits are insufficient, a remaining deficit becomes blackout, and a
+    remaining surplus is curtailed up to the generation output; surplus
+    beyond that is not resolved.
     """
 
     def __init__(

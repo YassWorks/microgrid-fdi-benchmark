@@ -18,7 +18,7 @@ class Logger:
 
     @classmethod
     def _get_log_dir(cls) -> Path:
-        """Get or create the logs directory at project root."""
+        """Get or create the logs directory from settings.default_paths["logs"]."""
         if cls._log_dir is None:
             cls._log_dir = Path(settings.default_paths["logs"])
             os.makedirs(cls._log_dir, exist_ok=True)

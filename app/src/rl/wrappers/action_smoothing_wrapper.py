@@ -5,7 +5,7 @@ import numpy as np
 
 
 class MicrogridActionSmoothingWrapper(gym.ActionWrapper):
-    """Apply exponential smoothing to SAC actions before they reach the EMS."""
+    """Apply exponential smoothing to the flat SAC action before MicrogridActionWrapper maps it to setpoints."""
 
     def __init__(self, env, smoothing_alpha: float = 0.7):
         super().__init__(env)

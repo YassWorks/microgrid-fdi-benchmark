@@ -1,1 +1,1 @@
-"""Utility scripts for training and evaluation."""
+"""Evaluation scripts for RL and deterministic EMS controllers."""

@@ -31,7 +31,7 @@ class MicrogridActionWrapper(gym.ActionWrapper):
 
         self.total_dim = len(self.action_items)
 
-        # SAC outputs unconstrained continuous actions
+        # SAC acts in a fixed symmetric Box; action() squashes each entry to its device bounds
         self.action_space = spaces.Box(
             low=-5.0,
             high=5.0,

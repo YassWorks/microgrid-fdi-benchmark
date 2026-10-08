@@ -23,9 +23,9 @@ class MicrogridEnv(gym.Env):
 
     Observation space:
         Dict with global state + per-component observations.
-        Includes ``price`` as a top-level scalar for direct economic
-        signal access, plus ``weather`` data and ``available_power`` for
-        renewables so the EMS knows how much is being curtailed.
+        Each component has its own dict (price at ``obs["price"]["price"]``,
+        weather under ``obs["weather"]``); generators also expose
+        ``available_power``.
     """
 
     metadata: ClassVar[dict] = {
@@ -216,8 +216,11 @@ class MicrogridEnv(gym.Env):
 
         Global keys (top-level):
             * time_of_day_sin / cos
-            * balance
+            * episode_progress
+            * balance (balance / initial_balance)
+            * reward_history
             * max_import_kw / max_export_kw
+            * action_history
 
         Per-component keys:
             * Declared via ``comp.observation_spec`` on each class.
@@ -343,7 +346,7 @@ class MicrogridEnv(gym.Env):
 
         `values` is a list of action dicts (most recent last). Missing entries are zero-filled.
         """
-        # pad to length with empty dicts
+        # pad to length with None
         pad = [None] * max(0, length - len(values))
         seq = pad + values[-length:]
 

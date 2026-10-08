@@ -24,7 +24,7 @@ class AdversarialAttackWrapper(gym.Env):
 
     Attacker policy observation:
         Box(N + k*M,)
-        [flat_full_obs (N), delta_t-1 (M), ..., delta_t-k (M)]
+        [flat_full_obs (N), zero pad, delta_t-k (M), ..., delta_t-1 (M)]
 
     Attacker policy action:
         Box(-max_delta, +max_delta, (M,))

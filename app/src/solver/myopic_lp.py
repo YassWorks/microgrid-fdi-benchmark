@@ -11,16 +11,15 @@ class MyopicLPSolver(BaseSolver):
 
     Builds a fresh LP from the current observation, optimises one time-step,
     and returns the action dict.  Falls back to a greedy safe heuristic if
-    the LP is infeasible or if Gurobi errors.
+    the LP is infeasible, ends without an optimal status, or Gurobi errors.
 
     Key design features:
     * Signed scalar variables for battery and grid (matching the EMS action
       format) with internal pos/neg split for LP linearisation.
     * Stored-energy bonus in the objective so charging has immediate value
       and the solver does not greedily discharge for export revenue.
-    * Sign constraints that forbid discharging during surplus and charging
-      during deficit, keeping batteries for their intended purpose.
-    * Bankruptcy hard constraint to avoid balance-driven infeasibility.
+    * Bankruptcy hard constraint: this step's grid cost cannot exceed the
+      balance, with obs["balance"] rescaled to money by initial_balance.
     """
 
     def __init__(
@@ -200,7 +199,7 @@ class MyopicLPSolver(BaseSolver):
         self, observation: dict, component_types: dict[str, str]
     ) -> dict:
         """
-        Greedy safe fallback when the LP is infeasible.
+        Greedy safe fallback when the LP is infeasible, not optimal, or errors.
 
         Strategy:
           - generation at full intensity

@@ -43,7 +43,7 @@ This writes `<run>.provenance.json`: git commit and dirty files, config content 
 Keep it short:
 
 - First line: run name, seed count, smoke run or paper run.
-- The scenario table the script printed, trimmed to: survival (k/n episodes reaching 720 steps), mean steps, mean reward ± std, mean blackout kWh, final balance.
+- A table with one row per scenario, built from the printed scenario table plus the CSVs: survival (k/n episodes with an empty `termination_reason` in `<run>_episodes.csv`), `mean_steps` from `<run>_aggregates.csv`, mean reward ± std, mean blackout kWh, final balance.
 - Paths of the 4 output files.
 
 ## Rules

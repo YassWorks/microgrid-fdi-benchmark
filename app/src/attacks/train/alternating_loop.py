@@ -1,4 +1,4 @@
-# launch using `uv run -m app.src.attacks.train.alternating_loop` from the root dir to get all the models
+# train with `python -m app.src.attacks.train.alternating_loop` from the repo root in a CUDA-enabled env
 
 from __future__ import annotations
 
@@ -186,7 +186,7 @@ def run(
     attacker_config: dict | None = None,
     models_dir: str | Path | None = None,
 ) -> None:
-    """Run alternating evolutionary training.
+    """Run alternating adversarial training.
 
     Parameters
     ----------

@@ -285,10 +285,7 @@ def test_power_balance_holds(env):
 
 
 def test_soc_conservation(env):
-    """
-    Battery SOC changes must match the energy actually stored/withdrawn,
-    accounting for round-trip efficiency.
-    """
+    """SOC must rise when a battery charges and fall when it discharges."""
     env.reset()
 
     # Track per-battery SOC

@@ -7,8 +7,7 @@ does more than optimize short-term cost:
 - It discourages wasting renewable energy.
 - It discourages rough control actions.
 - It keeps batteries away from risky low-reserve states.
-- It gives both the RL and deterministic controllers the same stability-focused
-  objective for comparison.
+- It scores both controllers the same way. Only the RL agent is trained on it. The OR baseline (myopic LP, `app/src/solver/myopic_lp.py`) minimizes its own one-step cost: grid cost, battery degradation, grid exchange and a stored-energy bonus, under a no-bankruptcy constraint.
 
 
 # Reward Function
@@ -60,8 +59,7 @@ spent importing. Negative values mean it bought more energy than it sold.
 
 ### Curtailment Penalty
 
-Curtailment means renewable generation was available but could not be used or
-exported.
+Curtailment is the surplus left after the grid export limit is reached, capped at the generation actually produced this step (available power times the EMS intensity). Generation the EMS turns down with an intensity below 1 is not counted, and surplus from battery discharge is not counted.
 
 ```text
 price_multiplier =
@@ -85,7 +83,7 @@ battery_degradation_penalty =
     abs(total_battery_power) * battery_degradation_penalty_per_kwh
 ```
 
-This discourages unnecessary charge/discharge cycling.
+This discourages unnecessary charge/discharge cycling. `total_battery_power` is the net signed sum over all batteries, so one battery charging while another discharges is not penalized.
 
 
 ### Grid Exchange Penalty

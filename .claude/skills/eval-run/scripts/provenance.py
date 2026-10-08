@@ -25,10 +25,16 @@ FINGERPRINT_FILES = [
     "app/src/env/components/external/weather.py",
     "app/src/env/components/load/load.py",
     "app/src/env/components/storage/battery.py",
+    "app/src/env/components/generation/solar.py",
+    "app/src/env/components/generation/wind.py",
+    "app/src/env/components/ems/deterministic_ems.py",
     "app/src/solver/myopic_lp.py",
     "app/src/rl/inference.py",
     "app/src/rl/wrappers/action_smoothing_wrapper.py",
+    "app/src/rl/wrappers/action_wrapper.py",
+    "app/src/rl/wrappers/obs_wrapper.py",
     "app/src/attacks/rl_attacker.py",
+    "app/src/utils/component_factory.py",
     "app/src/evaluation/robustness.py",
 ]
 PACKAGES = ["stable-baselines3", "gymnasium", "gurobipy", "numpy"]
