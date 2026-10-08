@@ -155,6 +155,9 @@ def build_ems(config: dict):
     solver_conf = config.get("solver", {})
     solver_type = solver_conf.get("type", "myopic_lp")
     penalties = build_penalties(config)
+    penalties["initial_balance"] = float(
+        config.get("grid", {}).get("initial_balance", 1000.0)
+    )
     return cls(
         component_types=component_types,
         solver_type=solver_type,
