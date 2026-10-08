@@ -120,7 +120,8 @@ class MicrogridSystem:
             p_grid_actual = p_grid_set - extra_export
             remaining_surplus = -imbalance - extra_export
             if remaining_surplus > 0:
-                curtailed = remaining_surplus
+                # only generation can be curtailed; the rest is battery surplus
+                curtailed = min(remaining_surplus, max(p_gen, 0.0))
                 p_gen -= curtailed
                 p_grid_required = (
                     p_load - p_gen - p_battery
