@@ -16,20 +16,6 @@ services:
       - ./.cache:/app/.cache
       - ./models:/app/models
 
-  redis:
-    image: redis:7-alpine
-    container_name: redis
-    command: ["redis-server", "/usr/local/etc/redis/redis.conf", "--requirepass", "${REDIS_PASSWORD}"]
-    volumes:
-      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - app_network
-
 networks:
   app_network:
     driver: bridge
