@@ -639,9 +639,7 @@ class MicrogridRenderer:
             comp_results = out.get("component_results", {}).get(name, {})
             avail = comp_results.get("available_power", 0.0)
             return intensity * self._to_float(avail)
-        elif comp.type == "storage":
-            return self._to_float(a.get("p_set", 0.0))
-        elif comp.type == "grid":
+        elif comp.type == "storage" or comp.type == "grid":
             return self._to_float(a.get("p_set", 0.0))
         return 0.0
 

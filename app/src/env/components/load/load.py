@@ -1,4 +1,5 @@
 import numpy as np
+
 from app.src.env.components.load.base import BaseLoadComponent
 
 

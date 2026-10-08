@@ -1,5 +1,5 @@
-import numpy as np
 import gurobipy as gp
+import numpy as np
 from gurobipy import GRB
 
 from app.src.solver.base import BaseSolver
@@ -42,7 +42,7 @@ class MyopicLPSolver(BaseSolver):
     def solve(self, observation: dict, component_types: dict[str, str]) -> dict:
         try:
             return self._solve_lp(observation, component_types)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             action = self._fallback_heuristic(observation, component_types)
             return {
                 "action": action,

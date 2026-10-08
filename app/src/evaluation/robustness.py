@@ -3,14 +3,15 @@ from __future__ import annotations
 import copy
 import csv
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
-from app.src.utils.component_factory import build_attacker, build_env, build_ems
+from app.src.utils.component_factory import build_attacker, build_ems, build_env
 
 
 def _as_float(value: Any, default: float = 0.0) -> float:
@@ -474,7 +475,7 @@ def run_full_evaluation(
         ),
     ]
     synthesis = build_synthesis(scenarios)
-    generated_at = datetime.now().isoformat(timespec="seconds")
+    generated_at = datetime.now().astimezone().isoformat(timespec="seconds")
     return EvaluationReport(
         generated_at=generated_at,
         config_path=config_path,

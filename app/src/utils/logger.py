@@ -1,10 +1,11 @@
 import logging
-import sys
-from pathlib import Path
-from datetime import datetime
-from app.src.utils.settings import get_settings
 import os
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import ClassVar
 
+from app.src.utils.settings import get_settings
 
 settings = get_settings()
 
@@ -12,7 +13,7 @@ settings = get_settings()
 class Logger:
     """Centralized logger management for the application."""
 
-    _loggers = {}
+    _loggers: ClassVar[dict[str, logging.Logger]] = {}
     _log_dir = None
 
     @classmethod
@@ -27,7 +28,7 @@ class Logger:
     def _get_log_file(cls) -> Path:
         """Get today's log file path."""
         log_dir = cls._get_log_dir()
-        today = datetime.now().strftime("%Y-%m-%d")
+        today = datetime.now().astimezone().strftime("%Y-%m-%d")
         os.makedirs(log_dir, exist_ok=True)
         return log_dir / f"{today}.log"
 
@@ -68,7 +69,7 @@ class Logger:
                 file_handler.setLevel(logging.DEBUG)
                 file_handler.setFormatter(formatter)
                 logger.addHandler(file_handler)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 logger.warning(f"Could not create file handler: {e}")
 
         logger.propagate = False

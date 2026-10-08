@@ -37,7 +37,7 @@ def main() -> None:
             i += 1
             if terminated or truncated:
                 logger.info(
-                    "Episode {} ended after {} timesteps".format(episode + 1, i)
+                    f"Episode {episode + 1} ended after {i} timesteps"
                 )
                 break
 

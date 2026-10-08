@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
 from app.src.attacks.rl_attacker import (
-    RLAttacker,
-    _SPOOFABLE_LEAF_KEYS,
     _NON_SPOOFABLE_CONTAINERS,
+    _SPOOFABLE_LEAF_KEYS,
+    RLAttacker,
 )
 
 
@@ -34,7 +36,7 @@ class AdversarialAttackWrapper(gym.Env):
         4. Return attacker_obs + (-victim_reward)
     """
 
-    metadata = {"render_modes": []}
+    metadata: ClassVar[dict] = {"render_modes": []}
 
     def __init__(
         self,
@@ -117,8 +119,7 @@ class AdversarialAttackWrapper(gym.Env):
         pad = self._k - len(history)
         for _ in range(pad):
             parts.append(np.zeros(self._M, dtype=np.float32))
-        for h in history:
-            parts.append(h)
+        parts.extend(history)
         return np.concatenate(parts)
 
     @staticmethod
@@ -136,9 +137,10 @@ class AdversarialAttackWrapper(gym.Env):
                 dim = int(np.prod(space.shape))
                 total += dim
                 leaf_key = path[-1] if path else ""
-                if leaf_key in _SPOOFABLE_LEAF_KEYS:
-                    if not {p for p in path if p in _NON_SPOOFABLE_CONTAINERS}:
-                        spoofable += dim
+                if leaf_key in _SPOOFABLE_LEAF_KEYS and not {
+                    p for p in path if p in _NON_SPOOFABLE_CONTAINERS
+                }:
+                    spoofable += dim
 
         walk(obs_space)
         return total, spoofable

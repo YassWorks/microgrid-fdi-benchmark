@@ -4,13 +4,11 @@ These tests verify layout math, data extraction, widget logic, and
 animation helpers without requiring an actual display server.
 """
 
-import math
 from unittest.mock import MagicMock
 
 import numpy as np
 import pygame
 import pytest
-
 
 # Initialize pygame once before any tests that need fonts/surfaces.
 pygame.init()
@@ -18,13 +16,12 @@ pygame.init()
 from app.src.env.rendering.animator import (
     FlowState,
     draw_dashed_line,
-    draw_flow_arrows,
     draw_flow_arrow,
+    draw_flow_arrows,
 )
 from app.src.env.rendering.layout import RadialLayout
 from app.src.env.rendering.renderer import MicrogridRenderer
 from app.src.env.rendering.widgets import PauseButton, SpeedSlider
-
 
 # ------------------------------------------------------------------
 # Fixtures

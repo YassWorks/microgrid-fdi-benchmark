@@ -1,5 +1,5 @@
-import pytest
 import numpy as np
+import pytest
 
 from app.src.config.component_registry import load_config
 from app.src.env.composite.microgrid_system import MicrogridSystem
@@ -159,7 +159,7 @@ def test_observation_matches_space(env):
 
     for _ in range(5):
         action = env.action_space.sample()
-        obs, reward, terminated, truncated, info = env.step(action)
+        obs, _reward, terminated, _truncated, _info = env.step(action)
         assert env.observation_space.contains(obs)
         if terminated:
             env.reset()
@@ -168,7 +168,7 @@ def test_observation_matches_space(env):
 def test_financial_delta_uses_price(env):
     env.reset()
     action = env.action_space.sample()
-    obs, _, _, _, info = env.step(action)
+    _, _, _, _, info = env.step(action)
 
     assert "import_cost" in info
     assert "export_revenue" in info
@@ -260,7 +260,7 @@ def test_power_balance_holds(env):
 
     for _ in range(20):
         action = env.action_space.sample()
-        obs, _, terminated, truncated, info = env.step(action)
+        _, _, terminated, truncated, info = env.step(action)
 
         gen = info["generation"]
         bat = info["battery_power"]
@@ -299,7 +299,7 @@ def test_soc_conservation(env):
 
     for _ in range(20):
         action = env.action_space.sample()
-        obs, _, terminated, truncated, info = env.step(action)
+        _, _, terminated, truncated, info = env.step(action)
 
         for name in battery_names:
             comp_results = info["component_results"][name]

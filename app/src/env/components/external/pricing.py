@@ -1,9 +1,11 @@
+from typing import ClassVar
+
 from app.src.env.components.external.base import BasePriceDataComponent
 
 
 class PriceData(BasePriceDataComponent):
 
-    observation_spec = {"price": (0, 1e3)}
+    observation_spec: ClassVar[dict[str, tuple[float, float]]] = {"price": (0, 1e3)}
 
     def __init__(self, name: str, config=None):
         super().__init__(name, config)

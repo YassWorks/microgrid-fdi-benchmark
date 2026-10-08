@@ -11,8 +11,6 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from app.src.attacks.base import BaseAttacker
 
-
-
 _SPOOFABLE_LEAF_KEYS = frozenset({
     "power", "soc", "available_power", "price",
     "temperature", "cloud_cover", "wind_speed",
@@ -174,8 +172,7 @@ class RLAttacker(BaseAttacker):
         M = self._obs_structure["spoofable_count"]
         for _ in range(pad_count):
             parts.append(np.zeros(M, dtype=np.float32))
-        for h in history:
-            parts.append(h)
+        parts.extend(history)
         return np.concatenate(parts)
 
     def _ensure_vec_normalize_loaded(self) -> None:

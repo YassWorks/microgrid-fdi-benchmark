@@ -4,7 +4,6 @@ import pytest
 from app.src.env.components.ems.deterministic_ems import DeterministicEMS
 from app.src.solver.myopic_lp import MyopicLPSolver
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------

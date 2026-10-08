@@ -1,5 +1,7 @@
 """UI widgets for the microgrid renderer."""
 
+from typing import ClassVar
+
 import pygame
 
 from app.src.env.rendering.palette import COLORS
@@ -8,8 +10,8 @@ from app.src.env.rendering.palette import COLORS
 class SpeedSlider:
     """Discrete speed slider with clickable preset segments."""
 
-    PRESETS = [0.25, 0.5, 1.0, 2.0, 4.0, "max"]
-    LABELS = ["0.25x", "0.5x", "1x", "2x", "4x", "MAX"]
+    PRESETS: ClassVar[list[float | str]] = [0.25, 0.5, 1.0, 2.0, 4.0, "max"]
+    LABELS: ClassVar[list[str]] = ["0.25x", "0.5x", "1x", "2x", "4x", "MAX"]
 
     def __init__(
         self,

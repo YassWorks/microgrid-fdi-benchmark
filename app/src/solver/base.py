@@ -14,4 +14,3 @@ class BaseSolver(ABC):
             - fallback: bool
             - reason: str | None
         """
-        pass

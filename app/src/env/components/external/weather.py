@@ -1,10 +1,13 @@
+from typing import ClassVar
+
 import numpy as np
+
 from app.src.env.components.external.base import BaseWeatherDataComponent
 
 
 class WeatherData(BaseWeatherDataComponent):
 
-    observation_spec = {
+    observation_spec: ClassVar[dict[str, tuple[float, float]]] = {
         "temperature": (-50, 60),
         "cloud_cover": (0, 1),
         "wind_speed": (0, 50),

@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from app.src.env.composite.microgrid_system import MicrogridSystem
 
 
@@ -20,7 +22,7 @@ class _Battery(_Stub):
     max_charge_kw = 100.0
     max_discharge_kw = 200.0
     efficiency = 1.0
-    config = {"full_soc_threshold": 1.0, "min_discharge_soc": 0.2}
+    config: ClassVar[dict] = {"full_soc_threshold": 1.0, "min_discharge_soc": 0.2}
 
 
 PENALTIES = {

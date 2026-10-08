@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
 from stable_baselines3 import SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
@@ -14,7 +13,6 @@ from app.src.rl.wrappers.action_smoothing_wrapper import (
 )
 from app.src.rl.wrappers.action_wrapper import MicrogridActionWrapper
 from app.src.rl.wrappers.obs_wrapper import MicrogridObsWrapper
-
 from app.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -50,7 +48,7 @@ class SacPolicyAdapter:
         self._vec_env: VecNormalize | None = None
 
     @classmethod
-    def load(cls, model_path: str | Path) -> "SacPolicyAdapter":
+    def load(cls, model_path: str | Path) -> SacPolicyAdapter:
         path = Path(model_path)
         if not path.exists():
             raise FileNotFoundError(f"Model file not found: {path}")

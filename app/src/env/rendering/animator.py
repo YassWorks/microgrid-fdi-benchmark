@@ -4,9 +4,6 @@ import math
 
 import pygame
 
-from app.src.env.rendering.palette import COLORS
-
-
 WIRE_OFFSET = 12  # px to separate actual and requested wires
 
 

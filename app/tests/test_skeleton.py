@@ -1,4 +1,5 @@
 import json
+
 import numpy as np
 
 from app.src.config.component_registry import load_config
@@ -37,7 +38,7 @@ def test_skeleton():
 
     for _ in range(10):
         action = env.action_space.sample()
-        obs, reward, terminated, truncated, info = env.step(action)
+        obs, reward, _terminated, _truncated, _info = env.step(action)
         output += (
             f"Observation:\n{json.dumps(_convert_to_serializable(obs), indent=2)}\n\n"
         )

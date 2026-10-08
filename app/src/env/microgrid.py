@@ -1,7 +1,9 @@
+from collections import deque
+from typing import ClassVar
+
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
-from collections import deque
 
 from app.src.env.composite.microgrid_system import MicrogridSystem
 from app.src.env.rendering.renderer import MicrogridRenderer
@@ -26,7 +28,7 @@ class MicrogridEnv(gym.Env):
         renewables so the EMS knows how much is being curtailed.
     """
 
-    metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 30}
+    metadata: ClassVar[dict] = {"render_modes": ["human", "rgb_array"], "render_fps": 30}
 
     def __init__(
         self,

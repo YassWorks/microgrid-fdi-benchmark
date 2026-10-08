@@ -74,7 +74,7 @@ def main() -> None:
         config_path=str(args.config) if args.config is not None else None,
     )
 
-    run_name = f"attack_robustness_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_name = f"attack_robustness_{datetime.now().astimezone().strftime('%Y%m%d_%H%M%S')}"
     saved_paths = save_report(report, args.output_dir, run_name=run_name)
     print_report(report)
     print("Saved report files:")

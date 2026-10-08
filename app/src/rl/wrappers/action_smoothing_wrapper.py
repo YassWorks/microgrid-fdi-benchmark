@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import numpy as np
 import gymnasium as gym
+import numpy as np
 
 
 class MicrogridActionSmoothingWrapper(gym.ActionWrapper):

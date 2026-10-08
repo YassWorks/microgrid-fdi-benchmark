@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 
@@ -137,7 +138,7 @@ def test_action_smoothing_wrapper_reset_state():
     import gymnasium as gym
 
     class DummyEnv(gym.Env):
-        metadata = {}
+        metadata: ClassVar[dict] = {}
 
         def __init__(self):
             self.action_space = gym.spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
