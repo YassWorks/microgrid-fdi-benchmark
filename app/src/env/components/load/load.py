@@ -8,7 +8,7 @@ class LoadComponent(BaseLoadComponent):
         super().__init__(name, config=config)
 
     def step(self, ctx: dict, setpoints: dict) -> dict:
-        time = ctx["time"]
+        time = ctx["time"] % 24
         rng = ctx["rng"]
 
         base_kw = 20.0
