@@ -25,7 +25,7 @@ uv run python -m app.scripts.evaluate_attack_robustness --seeds <seeds> --output
 ```
 
 - Seeds: paper numbers use the same explicit list every time, `--seeds $(seq 0 29)` (30 seeds), so runs compare one-to-one. For a quick direction check use 3 to 5 seeds, and label the result "smoke run".
-- Attacked scenarios vary slightly between reruns with the same seeds (known issue 5). Cite the saved file, never a re-run from memory.
+- Attacked scenarios vary slightly between reruns with the same seeds (known issue "Attacked runs do not repeat exactly" in `CLAUDE.md`). Cite the saved file, never a re-run from memory.
 - The script runs all four scenarios with the same seeds and prints the tables. Outputs: `<run>.json`, `<run>_episodes.csv`, `<run>_aggregates.csv`.
 - Evaluation is inference only, so the CPU env from `uv run` is enough.
 
