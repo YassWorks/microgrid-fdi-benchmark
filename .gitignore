@@ -10,8 +10,9 @@ __pycache__/
 .github/instructions/
 .pytest_cache/
 .cache/
-references/
 Plan.txt
 tensorboard
 STATE.md
 logs.txt
+.claude/*
+!.claude/skills/
