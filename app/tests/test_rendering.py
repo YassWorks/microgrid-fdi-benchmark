@@ -27,6 +27,7 @@ from app.src.env.rendering.widgets import PauseButton, SpeedSlider
 # Fixtures
 # ------------------------------------------------------------------
 
+
 @pytest.fixture
 def mock_components():
     """Minimal mock components dict mirroring the real config structure."""
@@ -73,11 +74,14 @@ def renderer_rgb(mock_components):
 # Layout Engine
 # ------------------------------------------------------------------
 
+
 def test_layout_positions_all_physical_components(layout):
     physical = ["solar_1", "wind_1", "battery_1", "load_1", "grid"]
     for name in physical:
         assert name in layout.positions, f"{name} should have a position"
-        assert layout.positions[name] != layout.center, "component should not be at center"
+        assert layout.positions[name] != layout.center, (
+            "component should not be at center"
+        )
 
 
 def test_layout_center_camera(layout):
@@ -106,8 +110,12 @@ def test_layout_no_overlaps(layout):
     for i, (name_a, rect_a) in enumerate(rects):
         for name_b, rect_b in rects[i + 1 :]:
             # Check AABB overlap
-            overlap_x = rect_a[0] < rect_b[0] + rect_b[2] and rect_a[0] + rect_a[2] > rect_b[0]
-            overlap_y = rect_a[1] < rect_b[1] + rect_b[3] and rect_a[1] + rect_a[3] > rect_b[1]
+            overlap_x = (
+                rect_a[0] < rect_b[0] + rect_b[2] and rect_a[0] + rect_a[2] > rect_b[0]
+            )
+            overlap_y = (
+                rect_a[1] < rect_b[1] + rect_b[3] and rect_a[1] + rect_a[3] > rect_b[1]
+            )
             assert not (overlap_x and overlap_y), f"{name_a} overlaps {name_b}"
 
 
@@ -141,7 +149,11 @@ def test_layout_zoom_keeps_mouse_stable(layout):
 
 def test_layout_radius_scales_with_n(mock_components):
     """Radius must grow with more components to prevent overlap."""
-    few = {k: v for k, v in mock_components.items() if k in ("solar_1", "battery_1", "load_1", "grid", "price", "weather")}
+    few = {
+        k: v
+        for k, v in mock_components.items()
+        if k in ("solar_1", "battery_1", "load_1", "grid", "price", "weather")
+    }
     many = {k: v for k, v in mock_components.items()}
     layout_few = RadialLayout(few)
     layout_many = RadialLayout(many)
@@ -155,6 +167,7 @@ def test_layout_radius_scales_with_n(mock_components):
 # ------------------------------------------------------------------
 # Flow Animation
 # ------------------------------------------------------------------
+
 
 def test_flow_state_update():
     state = FlowState("solar_1", "generation")
@@ -190,6 +203,7 @@ def test_draw_flow_arrows_no_crash():
 # ------------------------------------------------------------------
 # Widgets
 # ------------------------------------------------------------------
+
 
 def test_speed_slider_presets():
     font = pygame.font.SysFont("monospace", 14)
@@ -251,6 +265,7 @@ def test_pause_button_click_outside():
 # Renderer Data Extraction
 # ------------------------------------------------------------------
 
+
 def test_to_float_scalar():
     assert MicrogridRenderer._to_float(3.14) == pytest.approx(3.14)
 
@@ -269,19 +284,19 @@ def test_to_float_one_dim_array():
 def test_extract_requested_generation_with_numpy_array(renderer_rgb, mock_components):
     """EMS actions use Box spaces which return shape-(1,) arrays."""
     action = {"solar_1": {"intensity": np.array([0.8], dtype=np.float32)}}
-    out = {
-        "component_results": {
-            "solar_1": {"available_power": 100.0, "power": 80.0}
-        }
-    }
-    req = renderer_rgb._extract_requested(action, "solar_1", mock_components["solar_1"], out)
+    out = {"component_results": {"solar_1": {"available_power": 100.0, "power": 80.0}}}
+    req = renderer_rgb._extract_requested(
+        action, "solar_1", mock_components["solar_1"], out
+    )
     assert req == pytest.approx(80.0)
 
 
 def test_extract_requested_storage_with_numpy_array(renderer_rgb, mock_components):
     action = {"battery_1": {"p_set": np.array([-15.0], dtype=np.float32)}}
     out = {"component_results": {}}
-    req = renderer_rgb._extract_requested(action, "battery_1", mock_components["battery_1"], out)
+    req = renderer_rgb._extract_requested(
+        action, "battery_1", mock_components["battery_1"], out
+    )
     assert req == pytest.approx(-15.0)
 
 
@@ -353,6 +368,7 @@ def test_detect_no_curtailment(renderer_rgb):
 # ------------------------------------------------------------------
 # End-to-end smoke
 # ------------------------------------------------------------------
+
 
 def test_renderer_rgb_array_mode(mock_components):
     """Renderer can produce a frame in rgb_array mode without a display."""

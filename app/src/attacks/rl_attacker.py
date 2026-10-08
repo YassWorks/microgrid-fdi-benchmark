@@ -11,10 +11,17 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from app.src.attacks.base import BaseAttacker
 
-_SPOOFABLE_LEAF_KEYS = frozenset({
-    "power", "soc", "available_power", "price",
-    "temperature", "cloud_cover", "wind_speed",
-})
+_SPOOFABLE_LEAF_KEYS = frozenset(
+    {
+        "power",
+        "soc",
+        "available_power",
+        "price",
+        "temperature",
+        "cloud_cover",
+        "wind_speed",
+    }
+)
 _NON_SPOOFABLE_CONTAINERS = frozenset({"action_history"})
 
 
@@ -48,7 +55,9 @@ class RLAttacker(BaseAttacker):
 
         if vec_normalize_path:
             if not Path(vec_normalize_path).exists():
-                raise FileNotFoundError(f"Attacker VecNormalize not found: {vec_normalize_path}")
+                raise FileNotFoundError(
+                    f"Attacker VecNormalize not found: {vec_normalize_path}"
+                )
             self._vec_normalize_path = vec_normalize_path
 
     def reset(self, ctx: dict | None = None) -> None:

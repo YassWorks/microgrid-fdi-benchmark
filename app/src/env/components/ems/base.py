@@ -2,7 +2,6 @@ from abc import ABC, abstractmethod
 
 
 class BaseEMS(ABC):
-
     def reset(self) -> None:
         return None
 

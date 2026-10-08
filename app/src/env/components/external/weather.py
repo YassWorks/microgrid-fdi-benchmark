@@ -6,7 +6,6 @@ from app.src.env.components.external.base import BaseWeatherDataComponent
 
 
 class WeatherData(BaseWeatherDataComponent):
-
     observation_spec: ClassVar[dict[str, tuple[float, float]]] = {
         "temperature": (-50, 60),
         "cloud_cover": (0, 1),

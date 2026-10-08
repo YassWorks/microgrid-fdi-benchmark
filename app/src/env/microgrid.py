@@ -28,7 +28,10 @@ class MicrogridEnv(gym.Env):
         renewables so the EMS knows how much is being curtailed.
     """
 
-    metadata: ClassVar[dict] = {"render_modes": ["human", "rgb_array"], "render_fps": 30}
+    metadata: ClassVar[dict] = {
+        "render_modes": ["human", "rgb_array"],
+        "render_fps": 30,
+    }
 
     def __init__(
         self,

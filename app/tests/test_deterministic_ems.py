@@ -8,6 +8,7 @@ from app.src.solver.myopic_lp import MyopicLPSolver
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def simple_component_types() -> dict[str, str]:
     return {
@@ -76,8 +77,11 @@ def bankruptcy_observation(simple_observation) -> dict:
 # MyopicLPSolver tests
 # ---------------------------------------------------------------------------
 
+
 class TestMyopicLPSolver:
-    def test_solve_returns_action_dict(self, simple_component_types, simple_observation):
+    def test_solve_returns_action_dict(
+        self, simple_component_types, simple_observation
+    ):
         solver = MyopicLPSolver()
         result = solver.solve(simple_observation, simple_component_types)
 
@@ -91,7 +95,9 @@ class TestMyopicLPSolver:
         assert "battery_1" in action
         assert "grid" in action
 
-    def test_action_satisfies_power_balance(self, simple_component_types, simple_observation):
+    def test_action_satisfies_power_balance(
+        self, simple_component_types, simple_observation
+    ):
         solver = MyopicLPSolver()
         result = solver.solve(simple_observation, simple_component_types)
         action = result["action"]
@@ -106,7 +112,9 @@ class TestMyopicLPSolver:
         # The LP enforces exact balance, so this should hold to within solver tolerance
         assert gen + batt + grid == pytest.approx(load, abs=1e-3)
 
-    def test_action_respects_battery_bounds(self, simple_component_types, simple_observation):
+    def test_action_respects_battery_bounds(
+        self, simple_component_types, simple_observation
+    ):
         solver = MyopicLPSolver()
         result = solver.solve(simple_observation, simple_component_types)
         action = result["action"]
@@ -117,7 +125,9 @@ class TestMyopicLPSolver:
 
         assert -max_charge <= p_batt <= max_discharge
 
-    def test_fallback_on_supply_deficit(self, simple_component_types, deficit_observation):
+    def test_fallback_on_supply_deficit(
+        self, simple_component_types, deficit_observation
+    ):
         solver = MyopicLPSolver()
         result = solver.solve(deficit_observation, simple_component_types)
 
@@ -127,14 +137,18 @@ class TestMyopicLPSolver:
         assert float(action["solar_1"]["intensity"][0]) == pytest.approx(1.0)
         assert float(action["battery_1"]["p_set"][0]) >= 0.0  # max discharge
 
-    def test_fallback_on_bankruptcy_risk(self, simple_component_types, bankruptcy_observation):
+    def test_fallback_on_bankruptcy_risk(
+        self, simple_component_types, bankruptcy_observation
+    ):
         solver = MyopicLPSolver()
         result = solver.solve(bankruptcy_observation, simple_component_types)
 
         assert result["fallback"] is True
         assert "bankruptcy" in result["reason"].lower()
 
-    def test_no_fallback_on_clean_scenario(self, simple_component_types, simple_observation):
+    def test_no_fallback_on_clean_scenario(
+        self, simple_component_types, simple_observation
+    ):
         solver = MyopicLPSolver()
         result = solver.solve(simple_observation, simple_component_types)
         assert result["fallback"] is False
@@ -202,8 +216,11 @@ class TestMyopicLPSolver:
 # DeterministicEMS wrapper tests
 # ---------------------------------------------------------------------------
 
+
 class TestDeterministicEMS:
-    def test_decide_returns_action_dict(self, simple_component_types, simple_observation):
+    def test_decide_returns_action_dict(
+        self, simple_component_types, simple_observation
+    ):
         ems = DeterministicEMS(
             component_types=simple_component_types,
             solver_type="myopic_lp",
@@ -255,6 +272,7 @@ class TestDeterministicEMS:
 # ---------------------------------------------------------------------------
 # Integration with the real environment
 # ---------------------------------------------------------------------------
+
 
 def test_ems_does_not_see_normalized_balance_as_bankruptcy():
     """The env exposes balance / initial_balance; the solver must rescale it."""

@@ -88,7 +88,11 @@ def draw_flow_arrow(
     pygame.draw.polygon(
         surface,
         color,
-        [(int(tip_x), int(tip_y)), (int(left_x), int(left_y)), (int(right_x), int(right_y))],
+        [
+            (int(tip_x), int(tip_y)),
+            (int(left_x), int(left_y)),
+            (int(right_x), int(right_y)),
+        ],
     )
 
 
@@ -202,6 +206,4 @@ class FlowState:
         a_s = (int(act_start[0] + ox), int(act_start[1] + oy))
         a_e = (int(act_end[0] + ox), int(act_end[1] + oy))
         pygame.draw.line(surface, type_color, a_s, a_e, width=4)
-        draw_flow_arrows(
-            surface, a_s, a_e, self.actual_power, phase, type_color
-        )
+        draw_flow_arrows(surface, a_s, a_e, self.actual_power, phase, type_color)

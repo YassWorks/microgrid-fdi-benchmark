@@ -4,7 +4,6 @@ from app.src.env.components.external.base import BasePriceDataComponent
 
 
 class PriceData(BasePriceDataComponent):
-
     observation_spec: ClassVar[dict[str, tuple[float, float]]] = {"price": (0, 1e3)}
 
     def __init__(self, name: str, config=None):

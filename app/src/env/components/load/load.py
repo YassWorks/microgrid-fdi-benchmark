@@ -4,7 +4,6 @@ from app.src.env.components.load.base import BaseLoadComponent
 
 
 class LoadComponent(BaseLoadComponent):
-
     def __init__(self, name: str, config=None):
         super().__init__(name, config=config)
 

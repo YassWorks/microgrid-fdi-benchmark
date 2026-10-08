@@ -36,9 +36,7 @@ def main() -> None:
             obs, _, terminated, truncated, _ = env.step(action)
             i += 1
             if terminated or truncated:
-                logger.info(
-                    f"Episode {episode + 1} ended after {i} timesteps"
-                )
+                logger.info(f"Episode {episode + 1} ended after {i} timesteps")
                 break
 
     logger.info("Simulation complete. Window stays open for inspection.")

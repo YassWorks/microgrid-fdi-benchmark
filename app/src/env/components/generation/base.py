@@ -2,7 +2,6 @@ from app.src.env.components.base import BaseComponent
 
 
 class BaseGenerationComponent(BaseComponent):
-
     def __init__(self, name: str, config=None):
         super().__init__(name, type="generation", config=config)
         capacity_kw = self.config["capacity_kw"]

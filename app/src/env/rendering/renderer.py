@@ -41,7 +41,9 @@ class MicrogridRenderer:
         # Inject a synthetic grid component so it renders on the diagram
         # just like any physical component (node, icon, wire, flow arrows).
         self.components = dict(components)
-        self.components["grid"] = type("GridComp", (), {"type": "grid", "name": "grid"})()
+        self.components["grid"] = type(
+            "GridComp", (), {"type": "grid", "name": "grid"}
+        )()
 
         self.render_mode = render_mode
         self.window_w, self.window_h = window_size
@@ -117,7 +119,14 @@ class MicrogridRenderer:
         # Also release pause so the new episode doesn't start frozen
         self.pause_btn.paused = False
 
-    def update(self, action: dict, out: dict, time: int = 0, balance: float = 0.0, terminated: bool = False) -> None:
+    def update(
+        self,
+        action: dict,
+        out: dict,
+        time: int = 0,
+        balance: float = 0.0,
+        terminated: bool = False,
+    ) -> None:
         """Feed the latest action (EMS request) and step output (actual) into the renderer."""
         self.phase += 1.0
         self._last_action = action
@@ -286,8 +295,8 @@ class MicrogridRenderer:
 
     def _draw_component_nodes(self) -> None:
         z = self.layout.zoom
-        m = int(10 * z)          # margin
-        icon_s = int(28 * z)     # icon size
+        m = int(10 * z)  # margin
+        icon_s = int(28 * z)  # icon size
         font = self._get_font(self._base_font_size)
 
         for name, comp in self.components.items():
@@ -350,7 +359,9 @@ class MicrogridRenderer:
                 label_y = bar_y + bar_h + m // 3
                 self.screen.blit(soc_label, (rect[0] + m, label_y))
 
-    def _draw_node_icon(self, comp_type: str, name: str, x: int, y: int, size: int) -> None:
+    def _draw_node_icon(
+        self, comp_type: str, name: str, x: int, y: int, size: int
+    ) -> None:
         """Draw a small geometric icon for the component type."""
         cx, cy = x + size // 2, y + size // 2
         if comp_type == "generation":
@@ -363,12 +374,18 @@ class MicrogridRenderer:
         elif comp_type == "storage":
             # Battery = green rounded rect
             pygame.draw.rect(
-                self.screen, (50, 220, 50), (x + 2, y + 4, size - 4, size - 8), border_radius=4
+                self.screen,
+                (50, 220, 50),
+                (x + 2, y + 4, size - 4, size - 8),
+                border_radius=4,
             )
         elif comp_type == "load":
             # Load = house shape (red triangle on rect)
             pygame.draw.rect(
-                self.screen, (255, 100, 80), (x + 4, y + 8, size - 8, size - 12), border_radius=3
+                self.screen,
+                (255, 100, 80),
+                (x + 4, y + 8, size - 8, size - 12),
+                border_radius=3,
             )
         elif comp_type == "grid":
             # Grid = purple plug-ish circle
@@ -485,7 +502,9 @@ class MicrogridRenderer:
             text = self.font.render(line, True, color)
             self.screen.blit(text, (px + 14, y))
             grid_mock = type("obj", (object,), {"type": "grid"})()
-            self._draw_mini_gauge(px + 280, y + 2, 160, 16, grid_req, grid_act, grid_mock)
+            self._draw_mini_gauge(
+                px + 280, y + 2, 160, 16, grid_req, grid_act, grid_mock
+            )
             y += 28
 
         # External data in panel
@@ -579,7 +598,9 @@ class MicrogridRenderer:
         y = ly + 26
         for label, color, desc in rows:
             # Color swatch
-            pygame.draw.rect(self.screen, color, (lx + 10, y + 4, 20, 10), border_radius=2)
+            pygame.draw.rect(
+                self.screen, color, (lx + 10, y + 4, 20, 10), border_radius=2
+            )
             text = self.font.render(f"{label}: {desc}", True, COLORS["text"])
             self.screen.blit(text, (lx + 36, y))
             y += line_h

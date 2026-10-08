@@ -43,9 +43,7 @@ def _system(gen_kw: float, load_kw: float, batt_kw: float) -> MicrogridSystem:
         "batt": _Battery("storage", {"power": batt_kw, "soc": 0.5}),
         "price": _Stub("external", {"price": 0.2}),
     }
-    return MicrogridSystem(
-        comps, PENALTIES, max_import_kw=100.0, max_export_kw=100.0
-    )
+    return MicrogridSystem(comps, PENALTIES, max_import_kw=100.0, max_export_kw=100.0)
 
 
 def _action():

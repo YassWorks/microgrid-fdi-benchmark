@@ -30,9 +30,8 @@ class MicrogridActionSmoothingWrapper(gym.ActionWrapper):
             smoothed = current
         else:
             smoothed = (
-                (1.0 - self.smoothing_alpha) * self._last_action
-                + self.smoothing_alpha * current
-            )
+                1.0 - self.smoothing_alpha
+            ) * self._last_action + self.smoothing_alpha * current
 
         self._last_action = smoothed.copy()
 

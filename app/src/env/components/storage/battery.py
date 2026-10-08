@@ -66,9 +66,9 @@ class Battery(BaseESSComponent):
         if requested_kw == 0:
             return 0.0
 
-        available_internal_kwh = max(
-            0.0, (self.soc - self.min_discharge_soc)
-        ) * self.capacity_kwh
+        available_internal_kwh = (
+            max(0.0, (self.soc - self.min_discharge_soc)) * self.capacity_kwh
+        )
         if available_internal_kwh <= 0:
             return 0.0
 

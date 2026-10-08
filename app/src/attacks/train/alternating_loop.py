@@ -28,6 +28,7 @@ settings = get_settings()
 
 try:
     import tensorboard  # noqa: F401
+
     HAS_TENSORBOARD = True
 except ImportError:
     HAS_TENSORBOARD = False
@@ -212,9 +213,7 @@ def run(
     attacker_ts: int = cfg["attacker_timesteps"] or settings.default_total_timesteps
     victim_ts: int = cfg["victim_timesteps"] or settings.default_total_timesteps
 
-    tb_log = (
-        str(settings.default_paths["tensorboard"]) if HAS_TENSORBOARD else None
-    )
+    tb_log = str(settings.default_paths["tensorboard"]) if HAS_TENSORBOARD else None
 
     # ------------------------------------------------------------------
     # Phase 0 — clean victim
@@ -233,7 +232,7 @@ def run(
     # ------------------------------------------------------------------
     for i in range(1, rounds + 1):
         # Phase A — train attacker against frozen victim
-        logger.info(f"Round {i}A: Training attacker against victim v{i-1}")
+        logger.info(f"Round {i}A: Training attacker against victim v{i - 1}")
 
         v_path = str(models_dir / _round_name(i - 1, "victim"))
         a_model, a_norm = _train_attacker(
@@ -276,6 +275,7 @@ def run(
     v_final = models_dir / f"{ts}_victim_final"
 
     import shutil
+
     shutil.copy(str(last_a) + ".zip", str(a_final) + ".zip")
     shutil.copy(str(last_a) + "_vecnormalize.pkl", str(a_final) + "_vecnormalize.pkl")
     shutil.copy(str(last_v) + ".zip", str(v_final) + ".zip")

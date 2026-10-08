@@ -6,7 +6,6 @@ from app.src.env.components.generation.base import BaseSolarGenerationComponent
 
 
 class SolarProduction(BaseSolarGenerationComponent):
-
     observation_spec: ClassVar[dict[str, tuple[float, float]]] = {
         "power": (0, 1e4),
         "available_power": (0, 1e4),

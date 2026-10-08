@@ -25,8 +25,12 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
 
         def collect_bounds(space):
             if isinstance(space, spaces.Box):
-                low_list.extend(np.asarray(space.low, dtype=np.float32).flatten().tolist())
-                high_list.extend(np.asarray(space.high, dtype=np.float32).flatten().tolist())
+                low_list.extend(
+                    np.asarray(space.low, dtype=np.float32).flatten().tolist()
+                )
+                high_list.extend(
+                    np.asarray(space.high, dtype=np.float32).flatten().tolist()
+                )
                 return
             if isinstance(space, spaces.Dict):
                 for key in sorted(space.spaces.keys()):
@@ -44,7 +48,9 @@ class MicrogridObsWrapper(gym.ObservationWrapper):
             low_arr = -np.inf * np.ones((self.obs_dim,), dtype=np.float32)
             high_arr = np.inf * np.ones((self.obs_dim,), dtype=np.float32)
 
-        self.observation_space = spaces.Box(low=low_arr, high=high_arr, dtype=np.float32)
+        self.observation_space = spaces.Box(
+            low=low_arr, high=high_arr, dtype=np.float32
+        )
 
     def _compute_dim(self, space):
         """

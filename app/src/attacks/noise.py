@@ -4,8 +4,9 @@ from app.src.attacks.base import BaseAttacker
 
 
 class NoiseAttacker(BaseAttacker):
-
-    def __init__(self, enabled_surfaces: list[str] | None = None, intensity: float = 0.01):
+    def __init__(
+        self, enabled_surfaces: list[str] | None = None, intensity: float = 0.01
+    ):
         super().__init__(enabled_surfaces)
         self._intensity = intensity
         self._rng = np.random.default_rng()
@@ -29,7 +30,10 @@ class NoiseAttacker(BaseAttacker):
         if isinstance(value, np.ndarray):
             scale = np.maximum(np.abs(value), 1.0)
             noise = (
-                self._rng.normal(0, self._intensity, size=value.shape).astype(value.dtype) * scale
+                self._rng.normal(0, self._intensity, size=value.shape).astype(
+                    value.dtype
+                )
+                * scale
             )
             return (value + noise).astype(value.dtype)
         if isinstance(value, dict):
