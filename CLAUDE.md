@@ -33,7 +33,7 @@ Skip unless asked: `app/src/env/rendering/` (pygame UI), `compose.yml`, `Dockerf
 - `obs["balance"]` is `balance / initial_balance`, not money. Money is `info["balance"]`.
 - `ctx["time"]` is the absolute step count, not the hour of day. Only `time % 24` repeats daily.
 - Every flattener walks dict keys in sorted order: `MicrogridObsWrapper`, `MicrogridActionWrapper`, `RLAttacker`, `AdversarialAttackWrapper`. They must stay in sync.
-- The attacker only changes observations, at env scope, after the system builds them. It shifts the leaf keys in `_SPOOFABLE_LEAF_KEYS` (`app/src/attacks/rl_attacker.py:16`) by at most `max_delta` in raw units. The attacker was trained against the RL victim only, so against the OR baseline it is a transfer attack.
+- The attacker only changes observations, at env scope, after the system builds them. It shifts the leaf keys in `_SPOOFABLE_LEAF_KEYS` (`app/src/attacks/rl_attacker.py:14`) by at most `max_delta` in raw units. The attacker was trained against the RL victim only, so against the OR baseline it is a transfer attack.
 
 ## Models and config are coupled
 
@@ -43,15 +43,15 @@ A saved model (`models/*.zip` + its `*_vecnormalize.pkl`) fits exactly one obser
 
 These change the paper's results. Read them before writing or checking any claim.
 
-1. The OR baseline has a unit bug. `myopic_lp.py:53,128,209` treats the normalized `obs["balance"]` (about 1.0) as money in its bankruptcy constraint, so it thinks it can afford only about 1/price, roughly 5 kW of import. On a clean env with no attacker, it falls back to the "all batteries at max discharge" heuristic on about 25% of steps, reporting "bankruptcy risk" while holding 1000 to 1900 money, and blacks out within 21 to 202 steps (seeds 0 to 2). A fix with a test sits unmerged on `origin/fix/lp-solver-normalized-balance`. RL-vs-OR results from before that fix (including "OR survives 0/30") say nothing about OR itself.
 3. The attack budget is in raw units. With `max_delta = 0.05`, the trained attacker moves price by 13 to 15%, SOC and cloud cover by about 9%, and power, available power and temperature by about 0.2% (seed 0, 200 steps). "The attack has no effect on RL" may describe the budget more than the defender.
-4. Smoothing alpha may differ between training and inference. Training reads `DEFAULT_SMOOTHING_ALPHA` from `.env`. `SacPolicyAdapter.bind_env` (`app/src/rl/inference.py:71`) always uses the wrapper default of 0.7. A model trained with another alpha is evaluated with the wrong smoothing.
-5. Attacked runs do not repeat exactly. `RLAttacker` samples its action (`deterministic=False`, `rl_attacker.py:210`) and nothing seeds torch, so the same seed gives slightly different attacked results on each run. Clean runs repeat.
+4. Smoothing alpha may differ between training and inference. Training reads `DEFAULT_SMOOTHING_ALPHA` from `.env`. `SacPolicyAdapter.bind_env` (`app/src/rl/inference.py:69`) always uses the wrapper default of 0.7. A model trained with another alpha is evaluated with the wrong smoothing.
+5. Attacked runs do not repeat exactly. `RLAttacker` samples its action (`deterministic=False`, `rl_attacker.py:207`) and nothing seeds torch, so the same seed gives slightly different attacked results on each run. Clean runs repeat.
 
 ## Research integrity
 
 - Every number in the paper or report must trace back to a command, seeds, model files, config and git commit. Run evaluations through the `eval-run` skill so that record exists.
 - Never write a number from memory or copy it from an old draft. Re-run, or quote the saved result file.
+- Results produced before commits a3474d5 (LP solver read the normalized balance as money), 7a4c963 (daily profiles used absolute time as the hour) and 96c1e88 (curtailment could exceed generation) are stale, including the old draft's "OR survives 0/30". Re-run them.
 - A causal claim ("OR fails because...") needs a measurement, not a plausible story. Check it against the known issues first.
 - Before a section is final, run the `claim-audit` skill on it.
 
