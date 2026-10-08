@@ -58,7 +58,8 @@ These change the paper's results. Read them before writing or checking any claim
 ## Conventions
 
 - Conventional Commits: `<type>: <description>`, no space before the colon (`feat: ...`, not `feat : ...`).
-- CI runs the tests only after a PR is merged into `main` (`.github/workflows/ci.yml`), so it never blocks a PR. Run `uv run pytest -q` before you push.
+- CI (`.github/workflows/ci.yml`) runs `uv sync --locked`, `ruff check app` and the tests on every PR and on push to `main`. It does not block merging, so check it is green before you merge.
+- `.python-version` pins Python 3.13. pygame 2.6.1 has no 3.14 wheel, so without the pin uv picks 3.14 and the install fails.
 - Keep PRs small and single-purpose. When behavior changes, update the matching `docs/` page in the same change.
 - New component: subclass the base in `app/src/env/components/<kind>/`, declare `observation_spec`, and register it in both `COMPONENT_REGISTRY` and `COMPONENT_TYPE_MAP` (`app/src/config/component_registry.py`). Template in `docs/environment/README.md` section 8.
 
