@@ -14,13 +14,13 @@ Three layers:
 
 Execution is synchronous and single-step. At each step:
 
-1. Context is built (`time`, RNG, `dt_hours`).
-2. External components (weather, price) step first and inject data into context.
-3. Physical components step with EMS setpoints.
-4. Optional attacker mutates action, results, or observations.
+1. Context is built: `time` (absolute step count), RNG, `dt_hours`, `balance`, `initial_balance`.
+2. Optional attacker mutates the action.
+3. External components (weather, price) step and inject data into context.
+4. Physical components step with EMS setpoints; optional attacker mutates their results.
 5. Single-bus power balance is resolved: `gen + battery + grid = load`.
 6. Curtailment or blackout is applied if imbalance persists after grid clamping.
-7. Financial accounting, penalties, and observation are computed.
+7. Financial accounting, penalties, reward, and observation are computed. A system-scope attacker mutates the observation here; an env-scope attacker (`RLAttacker`) mutates it after the env adds its global keys.
 
 ---
 
@@ -50,35 +50,45 @@ File: `app/src/env/composite/microgrid_system.py`
 {
     "generation": float,
     "load_demand": float,
+    "available_generation_power": float,
     "battery_power": float,
     "grid_power": float,
     "curtailed_kwh": float,
+    "price": float,
+    "time": int,  # hour of day (ctx["time"] % 24)
     "import_cost": float,
     "export_revenue": float,
     "grid_financial_delta": float,
+    "current_balance": float,
+    "initial_balance": float,
+    "projected_balance": float,
     "curtailment_penalty": float,
     "battery_degradation_penalty": float,
     "grid_exchange_penalty": float,
+    "soc_centering_penalty": float,
+    "balance_reserve_penalty": float,
+    "battery_reserve_penalty": float,
     "blackout": float,
     "blackout_penalty": float,
     "action_variation_penalty": float,
     "observation": dict,
     "component_results": dict[str, dict],
     "reward": float,
+    # plus the penalty settings read this step (curtailment and reserve rates)
 }
 ~~~
 
 **Power sign convention:**
 - Generation: positive (source)
 - Battery > 0: discharge (source); Battery < 0: charge (sink)
-- Grid > 0: import (sink); Grid < 0: export (source)
+- Grid > 0: import (source); Grid < 0: export (sink)
 - Load: always positive (sink)
 
 **Grid resolution logic:**
-1. Compute `imbalance = load - gen - battery - grid_set`
+1. Compute `imbalance = load - gen - battery - grid_set`, with `grid_set` clamped to the grid limits.
 2. Deficit: increase import up to `max_import`. Residual = blackout.
-3. Surplus: increase export up to `max_export`. Residual = curtailment.
-4. The actual `grid_power` may differ from the EMS's `grid_set`.
+3. Surplus: increase export up to `max_export`. The residual is curtailed from generation, capped at the actual generation power. Surplus beyond that (from battery discharge) is neither curtailed nor recorded, and the power balance does not close on that step.
+4. The realized `grid_power` is `load - gen - battery` (gen after curtailment) clamped to `[-max_export, +max_import]`, whatever `grid.p_set` is.
 
 ### `MicrogridEnv`
 
@@ -90,10 +100,10 @@ Implements Gymnasium `Env` with:
 - `action_space = spaces.Dict({component_name: spaces.Dict({"intensity": Box(...)})})` for generation, `{"p_set": Box(...)}` for storage and grid.
 - `observation_space = spaces.Dict({global_keys} | {per_component_keys})`
 - `step(action)` returns `(obs, reward, terminated, truncated, info)`
-  - `reward` comes from `compute_reward(out)`.
+  - `reward` is `compute_reward(out)` minus the termination penalty on blackout or bankruptcy.
   - `terminated` on blackout or bankruptcy.
   - `truncated` when `time >= episode_horizon`.
-  - `info` is full `MicrogridSystem.step` output.
+  - `info` is the `MicrogridSystem.step` output plus `balance` (money), `termination_reason`, `termination_penalty` and `reward_components`; `info["reward"]` includes the termination penalty.
 
 **Rendering:**
 - `render_mode="human"` opens a Pygame window with live radial diagram.
@@ -111,6 +121,9 @@ reward = (
     - battery_degradation_penalty
     - grid_exchange_penalty
     - action_variation_penalty
+    - soc_centering_penalty
+    - balance_reserve_penalty
+    - battery_reserve_penalty
 )
 ~~~
 
@@ -119,6 +132,9 @@ reward = (
 - `battery_degradation_penalty`: `abs(p_battery) * rate`
 - `grid_exchange_penalty`: `abs(p_grid) * rate` (incentivizes islanding)
 - `action_variation_penalty`: penalizes large changes from one action to the next to encourage smooth policies.
+- `soc_centering_penalty`: mean squared distance of each battery's SOC from the middle of `[min_discharge_soc, full_soc_threshold]`, normalized by half that range, times its rate.
+- `balance_reserve_penalty`: shortfall of `projected_balance / initial_balance` below `balance_reserve_floor_ratio`, times its rate.
+- `battery_reserve_penalty`: kWh each battery holds below a target SOC that rises with the supply gap (load not covered by available generation) and at night, times its rate.
 
 **How the curtailment penalty works:**
 - Low price → normal curtailment penalty.
@@ -159,7 +175,7 @@ actual_power = available * intensity
 
 Base file: `app/src/env/components/storage/base.py`
 
-Validates: `capacity_kwh > 0`, `efficiency in (0,1]`, `max_charge_kw >= 0`, `max_discharge_kw >= 0`, `init_soc in [0,1]`.
+Validates: `capacity_kwh > 0`, `efficiency in (0,1]`, `max_charge_kw >= 0`, `max_discharge_kw >= 0`, `init_soc in [0,1]`. Also requires `full_soc_threshold` and `min_discharge_soc` (no defaults).
 
 #### Battery
 
@@ -173,7 +189,7 @@ File: `app/src/env/components/storage/battery.py`
   - Power clipped to `[-max_charge_kw, +max_discharge_kw]`.
   - Charge capped by remaining SOC headroom (`full_soc_threshold`).
   - Discharge capped by current SOC above `min_discharge_soc`.
-  - Round-trip efficiency applied to stored/withdrawn energy.
+  - `efficiency` is applied once on charge and once on discharge, so round-trip efficiency is `efficiency ** 2`.
 - Returns: `{"power": actual_net_power, "soc": current_soc}`
 
 ### 3.3 Load
@@ -184,8 +200,8 @@ Base file: `app/src/env/components/load/base.py`
 
 File: `app/src/env/components/load/load.py`
 
-- Uncontrollable. Demand is purely a function of time + Gaussian noise.
-- Base load with morning, afternoon, and evening peaks.
+- Uncontrollable. Demand is a function of hour of day (`ctx["time"] % 24`) plus Gaussian noise.
+- Base load with morning, afternoon, and evening peaks, repeating every day.
 - Returns: `{"power": demand_kW}`
 
 ### 3.4 External Data
@@ -196,7 +212,7 @@ Base file: `app/src/env/components/external/base.py`
 
 File: `app/src/env/components/external/pricing.py`
 
-- Synthetic TOU-like price with evening peak amplification.
+- Synthetic TOU-like price from hour of day (`ctx["time"] % 24`) with a daily evening peak, plus Gaussian noise and a price floor.
 - Returns: `{"price": $/kWh}`
 
 #### WeatherData
@@ -225,9 +241,9 @@ The deterministic EMS uses a **strategy pattern** so solvers can be swapped via 
   - **Decision vars**: one signed scalar per battery & grid, one intensity `[0,1]` per generator.
   - **Internal reformulation**: battery and grid signed vars are split into positive/negative parts inside the LP so absolute-value penalties become linear.
   - **Power balance equality**: `sum(gen) + sum(battery) + grid = total_load`.
-  - **Bankruptcy hard constraint**: `balance - price * grid_import >= 0`.
-  - **Objective**: minimise `price*import + battery_degradation*|P_batt| + grid_exchange*|P_grid| - price*export`.
-  - **Fallback**: if the LP is infeasible (supply deficit or unaffordable import), a greedy safe heuristic is returned instead, and the reason is surfaced as a one-step temporary note in the renderer.
+  - **Bankruptcy hard constraint**: `balance - price * P_grid >= 0`, with `P_grid` signed and `balance = obs["balance"] * initial_balance` (the observation holds `balance / initial_balance`).
+  - **Objective**: minimise `price*P_grid + battery_degradation*|P_batt| + grid_exchange*|P_grid| - stored_energy_bonus_rate*sum(eff*charge - discharge/eff)`. The last term rewards stored energy.
+  - **Fallback**: if the LP is infeasible (supply deficit or unaffordable import), not optimal, or Gurobi raises, a heuristic is returned instead: all generation at intensity 1, all batteries at max discharge, grid import `min(max_import, balance / price)`. The reason is surfaced as a one-step temporary note in the renderer.
 - The EMS wrapper is fully **adaptive**: it inspects the observation dict and `component_types` to discover any number of generators, batteries, or loads at runtime.
 
 ---
@@ -238,60 +254,56 @@ The deterministic EMS uses a **strategy pattern** so solvers can be swapped via 
 
 File: `app/src/config/component_registry.py`
 
-- Maps logical type keys (`solar`, `battery`, `load`, etc.) to classes.
+- `COMPONENT_REGISTRY` maps type keys (`solar`, `wind`, `battery`, `load`, `price`, `weather`) to classes; `COMPONENT_TYPE_MAP` maps them to kinds (`generation`, `storage`, `load`, `external`).
+- `EMS_REGISTRY` and `ATTACKER_REGISTRY` map EMS and attacker type keys to classes.
 
 ### YAML spec
 
-File: `app/src/config/components.yml`
-
-Schema:
+File: `app/src/config/components.yml` (the source of truth; the example below is abridged).
 
 ~~~yaml
+attacker:
+  enabled: true
+  type: rl                  # or noise
+  enabled_surfaces: [observation]
+  model_path: models/<run>_attacker_final.zip
+  vec_normalize_path: models/<run>_attacker_final_vecnormalize.pkl
+  k_history: ...
+  max_delta: ...
+
 ems:
-  type: rl          # or deterministic
+  type: rl                  # or deterministic
   config:
-    model_path: models/..._sac_microgrid.zip
-    vec_normalize_path: models/..._vecnormalize.pkl
+    model_path: models/<run>_victim_final.zip
+    vec_normalize_path: models/<run>_victim_final_vecnormalize.pkl
+    env_training: False
+    norm_reward: False
 
 solver:
-  type: myopic_lp   # strategy for deterministic EMS
+  type: myopic_lp           # strategy for deterministic EMS
 
 components:
-  solar_1:
-    type: solar
-    config:
-      capacity_kw: 100
+  solar_1: {type: solar, config: {capacity_kw: ...}}
   battery_1:
     type: battery
-    config:
-      capacity_kwh: 100
-      init_soc: 0.5
-      max_charge_kw: 20
-      max_discharge_kw: 20
-      efficiency: 0.95
-  load_1:
-    type: load
-    config: {}
+    config: {capacity_kwh: ..., init_soc: ..., max_charge_kw: ..., max_discharge_kw: ..., efficiency: ..., full_soc_threshold: ..., min_discharge_soc: ...}
+  load_1: {type: load, config: {}}
+  price: {type: price, config: {}}
+  weather: {type: weather, config: {}}
 
-grid:
-  max_import_kw: 100
-  max_export_kw: 100
-  initial_balance: 1000.0
+grid: {max_import_kw: ..., max_export_kw: ..., initial_balance: ...}
 
-penalties:
-  curtailment_penalty_per_kwh: 0.1
-  battery_degradation_penalty_per_kwh: 0.05
-  grid_exchange_penalty_per_kwh: 0.02
+penalties: {...}            # every key in the table below
 ~~~
 
 ### Build process
 
 File: `app/src/utils/component_factory.py`
 
-- `build_components(config)`: resolves class via registry, instantiates every component.
-- `build_system(config)`: creates `MicrogridSystem` with components, penalties, and grid limits.
-- `build_env(config, render_mode=None)`: creates `MicrogridEnv`.
-- `build_ems(config)`: creates `RLEMS` or `DeterministicEMS` based on YAML. For deterministic mode it also reads the top-level `solver` block and passes penalties.
+- `build_components(config)`: resolves class via registry (or a `class_path` entry), instantiates every component.
+- `build_system(config, *, attacker=...)`: creates `MicrogridSystem` with components, penalties, grid limits, and the attacker from the `attacker` block (pass `attacker=None` for a clean system).
+- `build_env(config, render_mode=None, *, attacker=...)`: creates `MicrogridEnv` with grid limits and `initial_balance` from the `grid` block; `episode_horizon` and `obs_history` keep their constructor defaults.
+- `build_ems(config)`: creates `RLEMS` or `DeterministicEMS` based on YAML. `RLEMS` must be bound with `ems.bind_env(env)` before `decide()`. For deterministic mode it reads the top-level `solver` block and passes penalties plus `grid.initial_balance` (as `penalties["initial_balance"]`).
 
 ### Penalty configuration keys
 
@@ -299,32 +311,40 @@ These keys live under the `penalties:` block in `app/src/config/components.yml`.
 
 | Key | Purpose |
 | --- | --- |
-| `blackout_penalty_per_kwh` | Penalizes unmet demand very strongly. |
-| `bankruptcy_penalty_per_kwh` | Penalizes negative financial balance. |
-| `action_variation_penalty_per_unit` | Penalizes rapid action changes. |
-| `curtailment_penalty_per_kwh` | Penalizes renewable energy that is not used. |
-| `curtailment_price_reference` | Price threshold used to scale curtailment penalty. |
+| `blackout_penalty_per_kwh` | Termination penalty per kWh of unmet demand. |
+| `bankruptcy_penalty_per_kwh` | Termination penalty per unit of negative balance (money). |
+| `action_variation_penalty_per_unit` | Penalizes the mean normalized change between consecutive actions. |
+| `curtailment_penalty_per_kwh` | Penalizes curtailed generation. |
+| `curtailment_price_reference` | Price above which the curtailment penalty grows. |
 | `curtailment_price_sensitivity` | Controls how much the curtailment penalty grows when price is above the reference. |
-| `battery_degradation_penalty_per_kwh` | Penalizes battery usage to reduce unnecessary cycling. |
-| `grid_exchange_penalty_per_kwh` | Penalizes heavy import/export reliance. |
+| `battery_degradation_penalty_per_kwh` | Penalizes battery throughput. Also used in the LP objective. |
+| `grid_exchange_penalty_per_kwh` | Penalizes grid import and export. Also used in the LP objective. |
+| `soc_centering_penalty_per_unit` | Penalizes battery SOC far from the middle of its usable range. |
+| `balance_reserve_floor_ratio` | Balance floor, as a fraction of `initial_balance`. |
+| `balance_reserve_penalty_per_unit` | Penalizes projected balance below the balance floor. |
+| `battery_reserve_penalty_per_kwh` | Penalizes stored energy below the battery reserve target. |
+| `battery_reserve_floor_ratio` | Base battery reserve target, as a fraction of the usable SOC range. |
+| `battery_reserve_gap_sensitivity` | Raises the reserve target with the supply gap. |
+| `battery_reserve_night_boost` | Raises the reserve target at night. |
 
 ---
 
 ## 5. Data Flow at Each Step
 
 1. `MicrogridEnv.step(action)` increments `time`.
-2. Action dict is forwarded to `MicrogridSystem.step(ctx, action)`.
-3. External components step → weather/price injected into `ctx`.
-4. Physical components step with EMS setpoints → raw results.
-5. Attacker mutates results (optional).
-6. Aggregates computed: `p_gen`, `p_load`, `p_battery`.
-7. Grid setpoint extracted from action; imbalance resolved.
-8. Curtailment or blackout applied.
-9. Financial accounting: import cost, export revenue, penalties.
-10. Observation built from all component outputs.
-11. Attacker mutates observation (optional).
+2. Action dict is forwarded to `MicrogridSystem.step(ctx, action, previous_action)`.
+3. Attacker mutates action (optional).
+4. External components step → weather/price injected into `ctx`.
+5. Physical components step with EMS setpoints → raw results.
+6. Attacker mutates results (optional).
+7. Aggregates computed: `p_gen`, `p_load`, `p_battery`, `available_generation_power`.
+8. Grid setpoint extracted from action and clamped; imbalance resolved.
+9. Curtailment or blackout applied.
+10. Financial accounting: import cost, export revenue, penalties.
+11. Observation built from all component outputs; a system-scope attacker mutates it (optional).
 12. Reward computed from financials and penalties.
-13. Termination checked (blackout / bankruptcy).
+13. Env adds `grid_financial_delta` to `balance`, then checks termination (blackout / bankruptcy).
+14. Env adds global keys (`time_of_day_sin/cos`, `episode_progress`, `balance / initial_balance`, `reward_history`, grid limits, `action_history`); an env-scope attacker (`RLAttacker`) mutates the observation here.
 
 ---
 
@@ -342,7 +362,7 @@ Live visualization features:
 - **EMS panel:** Top-right HUD listing per-component setpoints vs. realized power with mini gauge bars.
 - **Legend:** Top-left explaining wire styles.
 - **Controls:** Left-drag pan, scroll zoom (mouse-centered), speed slider, pause/play.
-- **Alarms:** Curtailment pulses amber; blackout triggers red flash and auto-pause.
+- **Alarms:** Curtailment pulses amber; blackout triggers red flash and auto-pause; bankruptcy triggers gold flash and auto-pause.
 
 ---
 
@@ -351,11 +371,15 @@ Live visualization features:
 ### Minimal manual assembly
 
 ~~~python
+from app.src.config.component_registry import load_config
 from app.src.env.microgrid import MicrogridEnv
 from app.src.env.composite.microgrid_system import MicrogridSystem
+from app.src.env.components.external.pricing import PriceData
+from app.src.env.components.external.weather import WeatherData
 from app.src.env.components.generation.solar import SolarProduction
 from app.src.env.components.storage.battery import Battery
 from app.src.env.components.load.load import LoadComponent
+from app.src.utils.component_factory import build_penalties
 
 components = {
     "solar_1": SolarProduction("solar_1", {"capacity_kw": 80}),
@@ -365,13 +389,17 @@ components = {
         "max_charge_kw": 20,
         "max_discharge_kw": 20,
         "efficiency": 0.95,
+        "full_soc_threshold": 0.999,
+        "min_discharge_soc": 0.2,
     }),
     "load_1": LoadComponent("load_1", {}),
+    "price": PriceData("price", {}),
+    "weather": WeatherData("weather", {}),  # solar and wind read ctx["weather"]
 }
 
 system = MicrogridSystem(
     components=components,
-    penalties={"curtailment_penalty_per_kwh": 0.1},
+    penalties=build_penalties(load_config()),  # step() reads every penalty key
 )
 env = MicrogridEnv(system=system, episode_horizon=24)
 
@@ -387,7 +415,7 @@ from app.src.config.component_registry import load_config
 from app.src.utils.component_factory import build_env
 
 config = load_config()
-env = build_env(config, render_mode="human")
+env = build_env(config, render_mode="human")  # pass attacker=None for a clean env
 
 obs, _ = env.reset(seed=123)
 for _ in range(100):
@@ -401,22 +429,28 @@ for _ in range(100):
 
 ## 8. Writing New Components
 
-1. Subclass the relevant base class and implement `step(ctx, setpoints) -> dict`.
+1. Subclass the base class for the component's kind (`BaseGenerationComponent`, `BaseESSComponent`, `BaseLoadComponent`, `BaseExternalDataComponent`) and implement `step(ctx, setpoints) -> dict`. Only `generation`, `storage` and `load` power enters the bus balance.
 2. Respect power sign convention.
-3. Return a stable output schema (at least `power`).
-4. Register type in `COMPONENT_REGISTRY`.
-5. Add config entry in `components.yml`.
-6. Add tests.
+3. Return a stable output schema (at least `power`; generation also returns `available_power`, storage also `soc`).
+4. Declare `observation_spec` as a `ClassVar[dict[str, tuple[float, float]]]` with the bounds of each observed key.
+5. Register the type key in `COMPONENT_REGISTRY` and `COMPONENT_TYPE_MAP`.
+6. Add config entry in `components.yml`.
+7. Add tests.
 
 ### Template
 
 ~~~python
-from app.src.env.components.base import BaseComponent
+from typing import ClassVar
+
+from app.src.env.components.load.base import BaseLoadComponent
 
 
-class MyComponent(BaseComponent):
+class MyLoad(BaseLoadComponent):
+
+    observation_spec: ClassVar[dict[str, tuple[float, float]]] = {"power": (0, 1e4)}
+
     def __init__(self, name: str, config=None):
-        super().__init__(name=name, type="custom", config=config)
+        super().__init__(name, config=config)
 
     def step(self, ctx: dict, setpoints: dict) -> dict:
         power = 0.0  # follow sign convention
@@ -427,23 +461,7 @@ class MyComponent(BaseComponent):
 
 ## 9. Testing
 
-Current tests:
-
-- `app/tests/test_env_check.py`: Gymnasium API compliance (`check_env`).
-- `app/tests/test_microgrid_env_flow.py`: Physics invariants:
-  - Power balance holds every step.
-  - Battery SOC moves correctly with charge/discharge.
-  - Grid respects `[-max_export, +max_import]`.
-  - Battery power within individual component limits.
-  - Observation matches info aggregates.
-- `app/tests/test_rendering.py`: Rendering tests:
-  - Layout math (no overlaps, auto-scaling).
-  - Flow animation (arrows, dashed lines).
-  - Widget logic (slider, pause button).
-  - Data extraction (numpy array handling, price parsing).
-  - End-to-end RGB frame generation.
-
-Run all:
+Tests live in `app/tests/`. Run all:
 
 ~~~bash
 uv run pytest -q
@@ -453,11 +471,11 @@ uv run pytest -q
 
 ## 10. Known Behavioral Notes
 
-- `grid_power` in info may differ from the EMS's requested `grid.p_set` because the imbalance resolver overrides it.
+- `grid_power` in info is the bus requirement clamped to the grid limits, whatever the EMS's `grid.p_set` is.
 - **Blackout** (supply < demand) terminates the episode immediately. The penalty is computed system-side and applied env-side.
 - **Bankruptcy** (balance < 0) also terminates immediately with a penalty proportional to the shortfall.
 - Battery discharge is physically blocked when `SOC <= min_discharge_soc`, even if the EMS requests it.
-- Generation curtailment occurs when surplus exceeds `max_export + battery charge headroom`.
+- Generation curtailment occurs when `gen + battery - load` exceeds `max_export`, where `battery` is the realized power for the battery's own setpoint. It is capped at the actual generation; battery surplus beyond the export limit is neither curtailed nor recorded, and the power balance does not close on that step.
 
 ---
 
@@ -483,6 +501,4 @@ Primary implementation files:
 - `app/src/env/components/ems/rl_ems.py`
 - `app/src/solver/base.py`
 - `app/src/solver/myopic_lp.py`
-- `app/tests/test_microgrid_env_flow.py`
-- `app/tests/test_rendering.py`
-- `app/tests/test_deterministic_ems.py`
+- `app/tests/`
