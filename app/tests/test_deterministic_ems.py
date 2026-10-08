@@ -251,3 +251,26 @@ class TestDeterministicEMS:
         # Grid actions contain p_set as np.ndarray
         assert isinstance(action["grid"]["p_set"], np.ndarray)
         assert action["grid"]["p_set"].shape == (1,)
+
+
+# ---------------------------------------------------------------------------
+# Integration with the real environment
+# ---------------------------------------------------------------------------
+
+def test_ems_does_not_see_normalized_balance_as_bankruptcy():
+    """The env exposes balance / initial_balance; the solver must rescale it."""
+    from app.src.config.component_registry import load_config
+    from app.src.utils.component_factory import build_ems, build_env
+
+    conf = load_config()
+    conf["ems"] = {"type": "deterministic"}
+    env = build_env(conf, attacker=None)
+    ems = build_ems(conf)
+
+    obs, _ = env.reset(seed=0)
+    for _ in range(48):
+        action = ems.decide(obs)
+        assert "_ems_fallback_reason" not in action
+        obs, _, terminated, truncated, _ = env.step(action)
+        if terminated or truncated:
+            break
