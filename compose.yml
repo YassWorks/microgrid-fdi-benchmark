@@ -5,17 +5,8 @@ services:
       context: .
     env_file:
       - .env
-    depends_on:
-      redis:
-        condition: service_healthy
-    networks:
-      - app_network
     ports:
       - "8000:8000"
     volumes:
       - ./.cache:/app/.cache
       - ./models:/app/models
-
-networks:
-  app_network:
-    driver: bridge
