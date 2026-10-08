@@ -5,8 +5,7 @@ services:
       context: .
     env_file:
       - .env
-    ports:
-      - "8000:8000"
     volumes:
       - ./.cache:/app/.cache
       - ./models:/app/models
+      - ./reports:/app/reports

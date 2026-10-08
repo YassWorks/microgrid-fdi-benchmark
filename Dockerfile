@@ -1,18 +1,18 @@
 FROM python:3.13-slim-bookworm
 
+COPY --from=ghcr.io/astral-sh/uv:0.9.21 /uv /bin/uv
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential \
-    && rm -rf /var/lib/apt/lists/*
+COPY pyproject.toml uv.lock ./
 
-COPY requirements.txt .
-
-RUN pip install --no-cache-dir -r requirements.txt
+RUN uv sync --locked
 
 COPY . .
 
@@ -20,4 +20,4 @@ RUN useradd --create-home --shell /bin/bash appuser && chown -R appuser:appuser 
 
 USER appuser
 
-CMD ["python", "-m", "app.main"]
+CMD ["python", "-m", "app.scripts.evaluate_attack_robustness"]
