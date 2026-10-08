@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from app.src.env.components.external.pricing import PriceData
