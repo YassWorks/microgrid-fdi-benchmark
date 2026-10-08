@@ -36,6 +36,8 @@ class MyopicLPSolver(BaseSolver):
             "grid_exchange_penalty_per_kwh", 0.0
         )
         self.bonus_rate = stored_energy_bonus_rate
+        # The env exposes balance / initial_balance; this restores money units.
+        self.balance_scale = float(self.penalties.get("initial_balance", 1.0))
 
     def solve(self, observation: dict, component_types: dict[str, str]) -> dict:
         try:
@@ -50,7 +52,7 @@ class MyopicLPSolver(BaseSolver):
 
     def _solve_lp(self, observation: dict, component_types: dict[str, str]) -> dict:
         price = self._scalar(observation.get("price", {}), "price")
-        balance = self._scalar(observation, "balance")
+        balance = self._scalar(observation, "balance") * self.balance_scale
         max_import = self._scalar(observation, "max_import_kw")
         max_export = self._scalar(observation, "max_export_kw")
 
@@ -206,7 +208,7 @@ class MyopicLPSolver(BaseSolver):
           - grid import limited by affordability (bankruptcy guard)
         """
         price = self._scalar(observation.get("price", {}), "price")
-        balance = self._scalar(observation, "balance")
+        balance = self._scalar(observation, "balance") * self.balance_scale
         max_import = self._scalar(observation, "max_import_kw")
 
         action: dict = {}
