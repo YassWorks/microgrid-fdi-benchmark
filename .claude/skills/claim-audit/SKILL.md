@@ -21,8 +21,6 @@ Read the target text (for the old draft: `git show report:report/<file>`). Numbe
 
 ## 2. Check each claim
 
-Start with the "Known issues" section of the root `CLAUDE.md`; many claims fail right there.
-
 | Claim type | Evidence that counts |
 |---|---|
 | Mechanism | The code, cited as file:line. Read the function itself, not its name or its docs. |

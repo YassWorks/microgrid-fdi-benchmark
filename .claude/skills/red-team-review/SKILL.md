@@ -24,7 +24,7 @@ Find real defects, not admire the code. Assume something is wrong. Every finding
     - sign convention: battery > 0 discharge, grid > 0 import. A flipped sign often passes tests that only check magnitudes.
     - clean vs attacked code paths: the attacker at env scope vs system scope; what `reset` clears on each.
 2. Correctness bugs: wrong conditions, off-by-one on the 720-step horizon or the 24-hour cycle, state not reset between episodes (EMS, smoothing wrapper, attacker history, battery SOC), RNG not threaded through `ctx["rng"]`, silent fallbacks that hide failures.
-3. Result validity: does the change make previously reported numbers stale (reward, physics, models, evaluation metrics)? Say so explicitly; the root `CLAUDE.md` known-issues list may need an update.
+3. Result validity: does the change make previously reported numbers stale (reward, physics, models, evaluation metrics)? Say so explicitly.
 
 ## How deep to go
 

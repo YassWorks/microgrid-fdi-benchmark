@@ -12,7 +12,6 @@ Produce the 2x2 results (RL / OR x clean / attacked) in a form the paper can cit
 
 Check, then say in one line each what you found:
 
-- Known issues: read the "Known issues" section of the root `CLAUDE.md`. For each one, check whether the current code still has it (open the cited lines). A run with an open issue is still useful, but its results must carry that caveat.
 - Live config: `app/src/config/components.yml`. Note the EMS model, the attacker model, `max_delta` and `k_history`. Every model and `_vecnormalize.pkl` path it names must exist.
 - Git state: `git status --short`. Uncommitted changes in `app/` mean the results describe code that is not in any commit. That is allowed for exploration, never for a paper number. Say which it is.
 
@@ -25,7 +24,7 @@ uv run python -m app.scripts.evaluate_attack_robustness --seeds <seeds> --output
 ```
 
 - Seeds: paper numbers use the same explicit list every time, `--seeds $(seq 0 29)` (30 seeds), so runs compare one-to-one. For a quick direction check use 3 to 5 seeds, and label the result "smoke run".
-- Attacked scenarios vary slightly between reruns with the same seeds (known issue "Attacked runs do not repeat exactly" in `CLAUDE.md`). Cite the saved file, never a re-run from memory.
+- Attacked scenarios vary slightly between reruns with the same seeds (`RLAttacker` samples its action and nothing seeds torch). Cite the saved file, never a re-run from memory.
 - The script runs all four scenarios with the same seeds and prints the tables. Outputs: `<run>.json`, `<run>_episodes.csv`, `<run>_aggregates.csv`.
 - Evaluation is inference only, so the CPU env from `uv run` is enough.
 
@@ -45,7 +44,6 @@ Keep it short:
 
 - First line: run name, seed count, smoke run or paper run.
 - The scenario table the script printed, trimmed to: survival (k/n episodes reaching 720 steps), mean steps, mean reward ± std, mean blackout kWh, final balance.
-- One line per open known issue that affects these numbers.
 - Paths of the 4 output files.
 
 ## Rules
