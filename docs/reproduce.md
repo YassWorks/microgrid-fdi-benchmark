@@ -18,23 +18,28 @@ Training runs on one CPU thread per process. Start the runs of one step in paral
 For each training seed `S` in 0, 1, 2:
 
 ```bash
-# Plain SAC controller
-uv run python -m app.scripts.train controller --out models/rl_s$S --seed $S --timesteps 150000
-
 # Attackers against the two planners
 uv run python -m app.scripts.train attacker --victim mpc        --out models/atk_mpc_s$S        --seed $S --timesteps 100000
 uv run python -m app.scripts.train attacker --victim mpc_robust --out models/atk_mpc_robust_s$S --seed $S --timesteps 100000
 
-# Attacker against the plain SAC controller of the same seed
-uv run python -m app.scripts.train attacker --victim models/rl_s$S --out models/atk_rl_s$S --seed $S --timesteps 100000
+# Shared starting point of both SAC controllers: 150000 clean steps
+uv run python -m app.scripts.train controller --out models/rl_pre_s$S --seed $S --timesteps 150000
 
-# Adversarially trained SAC controller: continue rl_s$S under attack
+# Plain SAC controller: 100000 more clean steps
+uv run python -m app.scripts.train controller --out models/rl_s$S --seed $S --timesteps 100000 --init models/rl_pre_s$S
+
+# Adversarially trained SAC controller: 100000 more steps under attack.
+# Its attacker pool holds one attacker trained against the starting point.
+uv run python -m app.scripts.train attacker --victim models/rl_pre_s$S --out models/atk_rl_pre_s$S --seed $S --timesteps 100000
 uv run python -m app.scripts.train controller --out models/rl_adv_s$S --seed $S --timesteps 100000 \
-    --init models/rl_s$S --epsilon 0.1 --attackers models/atk_rl_s$S
+    --init models/rl_pre_s$S --epsilon 0.1 --attackers models/atk_rl_pre_s$S
 
-# Fresh attacker against the adversarially trained controller
+# Attackers trained against the two final SAC controllers
+uv run python -m app.scripts.train attacker --victim models/rl_s$S     --out models/atk_rl_s$S     --seed $S --timesteps 100000
 uv run python -m app.scripts.train attacker --victim models/rl_adv_s$S --out models/atk_rl_adv_s$S --seed $S --timesteps 100000
 ```
+
+Both SAC controllers have seen 250000 steps, so the hardened one is not simply the better-trained one.
 
 ## 2. Attackers at other budgets
 
