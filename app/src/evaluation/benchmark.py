@@ -34,7 +34,13 @@ EPISODE_FIELDS = [
 ]
 
 # Paths whose content decides what an evaluation run produces.
-CODE_PATHS = ["app", "config.yml", "pyproject.toml", "uv.lock"]
+CODE_PATHS = [
+    "app/src",
+    "app/scripts/evaluate.py",
+    "config.yml",
+    "pyproject.toml",
+    "uv.lock",
+]
 
 # Unserved energy below this many kWh in an hour is rounding, not a loss-of-load hour.
 LOSS_OF_LOAD_THRESHOLD_KWH = 1e-3
