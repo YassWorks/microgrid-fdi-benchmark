@@ -44,7 +44,7 @@ class ControlEnv(gym.Env):
         return self.env.codec.flatten(obs), info
 
     def step(self, action):
-        obs, reward, terminated, truncated, info = self.env.step(
+        obs, reward, terminated, truncated, _ = self.env.step(
             battery_action(self.env, action)
         )
         return self.env.codec.flatten(obs), reward, terminated, truncated, {}

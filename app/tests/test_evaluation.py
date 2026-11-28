@@ -1,0 +1,53 @@
+import csv
+import json
+
+from app.src.evaluation.benchmark import (
+    EPISODE_FIELDS,
+    evaluate_scenario,
+    run_benchmark,
+    save_results,
+)
+
+NOISE = {"name": "noise", "spec": {"type": "noise", "epsilon": 0.1}}
+CLEAN = {"name": "none", "spec": None}
+
+
+def test_scenario_gives_one_complete_row_per_seed(config):
+    rows = evaluate_scenario(config, "mpc", NOISE, seeds=[0, 1])
+    assert [row["seed"] for row in rows] == [0, 1]
+    for row in rows:
+        assert set(row) == set(EPISODE_FIELDS)
+        assert row["hours"] == config["episode_horizon"]
+        assert row["epsilon"] == 0.1
+        assert row["total_cost"] >= row["operating_cost"]
+
+
+def test_attacked_scenarios_repeat_exactly(config):
+    first = evaluate_scenario(config, "mpc", NOISE, seeds=[3])
+    second = evaluate_scenario(config, "mpc", NOISE, seeds=[3])
+    assert first == second
+
+
+def test_benchmark_covers_every_controller_attack_pair(config):
+    rows = run_benchmark(config, ["mpc", "mpc_robust"], [CLEAN, NOISE], seeds=[0])
+    pairs = {(row["controller"], row["attack"]) for row in rows}
+    assert pairs == {
+        ("mpc", "none"),
+        ("mpc", "noise"),
+        ("mpc_robust", "none"),
+        ("mpc_robust", "noise"),
+    }
+
+
+def test_save_results_writes_episodes_and_provenance(config, tmp_path):
+    rows = run_benchmark(config, ["mpc"], [CLEAN], seeds=[0])
+    out = save_results(rows, tmp_path / "run", config, model_paths=[])
+
+    with open(out / "episodes.csv", newline="") as f:
+        saved = list(csv.DictReader(f))
+    assert len(saved) == 1
+    assert saved[0]["controller"] == "mpc"
+
+    provenance = json.loads((out / "provenance.json").read_text())
+    assert provenance["config"]["episode_horizon"] == config["episode_horizon"]
+    assert "git_commit" in provenance

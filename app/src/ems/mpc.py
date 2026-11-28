@@ -273,4 +273,4 @@ def _read(readings: dict, key: str) -> float:
 
 def _hour_of_day(observation: dict) -> int:
     angle = np.arctan2(_read(observation, "hour_sin"), _read(observation, "hour_cos"))
-    return int(round(angle / (2 * np.pi) * 24)) % 24
+    return int(np.rint(angle / (2 * np.pi) * 24)) % 24

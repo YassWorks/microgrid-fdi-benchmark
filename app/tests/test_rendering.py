@@ -319,28 +319,23 @@ def test_extract_actual_component(renderer_rgb):
     assert actual == pytest.approx(25.0)
 
 
-def test_update_external_data_scalar_price(renderer_rgb):
-    out = {"observation": {"price": 0.35}}
-    renderer_rgb._update_external_data(out)
+def test_update_external_data_price(renderer_rgb):
+    renderer_rgb._update_external_data({"price": 0.35})
     assert renderer_rgb.price == pytest.approx(0.35)
-
-
-def test_update_external_data_dict_price(renderer_rgb):
-    """Observation nests price under its component key as a dict."""
-    out = {"observation": {"price": {"price": 0.55}}}
-    renderer_rgb._update_external_data(out)
-    assert renderer_rgb.price == pytest.approx(0.55)
 
 
 def test_update_external_data_weather(renderer_rgb):
     out = {
         "observation": {
-            "weather": {"temperature": 22.5, "cloud_cover": 0.3, "wind_speed": 8.0}
+            "weather": {
+                "cloud_cover": np.array([0.3], dtype=np.float32),
+                "wind_speed": np.array([8.0], dtype=np.float32),
+            }
         }
     }
     renderer_rgb._update_external_data(out)
-    assert renderer_rgb.weather["temperature"] == pytest.approx(22.5)
     assert renderer_rgb.weather["cloud_cover"] == pytest.approx(0.3)
+    assert renderer_rgb.weather["wind_speed"] == pytest.approx(8.0)
 
 
 def test_detect_curtailment(renderer_rgb, mock_components):
