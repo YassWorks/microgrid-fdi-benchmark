@@ -84,6 +84,12 @@ uv run python -m app.scripts.evaluate --out results/main --append --episodes 30 
 - A scenario is deterministic given its seed, so a run in one part or in several gives the same rows.
 - The full run takes about 8 CPU core hours. Set `OMP_NUM_THREADS=1` so that the workers do not compete for threads.
 
+One more file supports the statement on how the plain MPC sheds load: what the batteries were doing in the hours with shed load.
+
+```bash
+uv run python -m app.scripts.shedding_hours --out results/main/shedding_hours.csv     --pairs SHEDDING_PAIRS_PLACEHOLDER
+```
+
 ## 4. Tables, figures and PDF
 
 ```bash

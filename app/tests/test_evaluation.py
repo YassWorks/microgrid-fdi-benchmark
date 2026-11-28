@@ -1,6 +1,7 @@
 import csv
 import json
 
+from app.scripts.shedding_hours import shedding_profile
 from app.src.evaluation.benchmark import (
     EPISODE_FIELDS,
     evaluate_scenario,
@@ -98,3 +99,15 @@ def test_extending_a_saved_run_keeps_its_rows_and_records(config, tmp_path):
     assert [run["command"] for run in provenance["earlier_runs"]] == [
         previous["command"]
     ]
+
+
+def test_shedding_profile_splits_the_shed_energy_by_battery_state(config):
+    config["episode_horizon"] = 168
+    profile = shedding_profile(config, "mpc", "bias_optimistic", 0.2, seeds=[0])
+    assert profile["unserved_kwh"] > 0
+    shares = (
+        profile["share_while_charging"]
+        + profile["share_while_idle"]
+        + profile["share_while_discharging"]
+    )
+    assert abs(shares - 1.0) < 1e-3
