@@ -23,7 +23,6 @@ COLORS = {
 
 ALARM_COLORS = {
     "blackout": (255, 0, 0),  # red
-    "bankrupt": (255, 200, 0),  # gold/yellow
     "curtailment": (255, 140, 0),  # dark orange
     "warning": (255, 215, 0),  # gold
 }

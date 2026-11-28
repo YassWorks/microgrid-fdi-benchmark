@@ -89,7 +89,6 @@ class MicrogridRenderer:
 
         # Alarm state
         self.blackout_flash = 0
-        self.bankrupt_flash = 0
         self.curtailment_nodes: set[str] = set()
         self.flash_alpha = 0
 
@@ -112,7 +111,6 @@ class MicrogridRenderer:
     def reset_episode(self) -> None:
         """Clear per-episode alarm state so a new run starts clean."""
         self.blackout_flash = 0
-        self.bankrupt_flash = 0
         self.curtailment_nodes = set()
         self._last_action = {}
         self._last_output = {}
@@ -125,7 +123,6 @@ class MicrogridRenderer:
         out: dict,
         time: int = 0,
         balance: float = 0.0,
-        terminated: bool = False,
     ) -> None:
         """Feed the latest action (EMS request) and step output (actual) into the renderer."""
         self.phase += 1.0
@@ -141,25 +138,19 @@ class MicrogridRenderer:
         for name, state in self.flow_states.items():
             comp = self.components[name]
             actual = self._extract_actual(out, name, comp)
-            # Loads are uncontrollable — EMS has no lever, so requested = actual.
-            # Only generation, storage, and grid can diverge from EMS intent.
-            if comp.type == "load":
+            # Loads and the grid have no setpoint, so requested = actual.
+            if comp.type in ("load", "grid"):
                 requested = actual
             else:
                 requested = self._extract_requested(action, name, comp, out)
             state.update(requested, actual)
 
-        # Alarm detection + auto-pause on blackout or bankruptcy
-        if out.get("blackout", 0.0) > 0:
+        # Alarm detection + auto-pause on unserved load
+        if out.get("unserved_kwh", 0.0) > 1e-3:
             self.blackout_flash = 45  # ~1.5s at 30fps
             self.pause_btn.paused = True  # freeze so user can inspect the failure
-        elif terminated:
-            # Episode ended but not from blackout → must be bankruptcy
-            self.bankrupt_flash = 45
-            self.pause_btn.paused = True
         else:
             self.blackout_flash = max(0, self.blackout_flash - 1)
-            self.bankrupt_flash = max(0, self.bankrupt_flash - 1)
 
         self.curtailment_nodes = self._detect_curtailment(out)
 
@@ -206,7 +197,6 @@ class MicrogridRenderer:
             # don't leak into the next step / episode
             if was_paused:
                 self.blackout_flash = 0
-                self.bankrupt_flash = 0
                 was_paused = False
 
             elapsed = pygame.time.get_ticks() - start_ticks
@@ -408,11 +398,10 @@ class MicrogridRenderer:
             first = gen_names[0]
             rect = self.layout.get_node_rect(first)
             if rect:
-                temp = self.weather.get("temperature", 0.0)
                 cloud = self.weather.get("cloud_cover", 0.0)
                 wind = self.weather.get("wind_speed", 0.0)
                 text = self.font.render(
-                    f"T:{temp:.0f}C C:{cloud:.0%} W:{wind:.1f}",
+                    f"C:{cloud:.0%} W:{wind:.1f}",
                     True,
                     COLORS["weather"],
                 )
@@ -436,17 +425,8 @@ class MicrogridRenderer:
         num_controllable = sum(
             1 for c in self.components.values() if c.type in ("generation", "storage")
         )
-        has_grid = "grid" in self._last_action
-        has_fallback = "_ems_fallback_reason" in self._last_action
-        # Title(52) + rows(28ea) + grid(28) + external(~56) + fallback(24) + padding(32)
-        ph = (
-            52
-            + (num_controllable * 28)
-            + (28 if has_grid else 0)
-            + 56
-            + (24 if has_fallback else 0)
-            + 32
-        )
+        # Title(52) + rows(28ea) + grid(28) + external(~56) + padding(32)
+        ph = 52 + (num_controllable * 28) + 28 + 56 + 32
         ph = min(ph, surf_h - 100)  # cap so it doesn't eat the whole screen
 
         # Panel background
@@ -491,21 +471,11 @@ class MicrogridRenderer:
             self._draw_mini_gauge(px + 280, y + 2, 160, 16, req, act, comp)
             y += 28
 
-        # Grid is a virtual component — show it explicitly
-        if has_grid:
-            grid_req = self._to_float(self._last_action["grid"].get("p_set", 0.0))
-            grid_act = self._to_float(self._last_output.get("grid_power", 0.0))
-            matched = abs(grid_req - grid_act) < 0.5
-            color = COLORS["text"] if matched else ALARM_COLORS["curtailment"]
-            arrow = "=" if matched else "!="
-            line = f"{'grid':14} {grid_req:7.1f} -> {grid_act:7.1f} {arrow}"
-            text = self.font.render(line, True, color)
-            self.screen.blit(text, (px + 14, y))
-            grid_mock = type("obj", (object,), {"type": "grid"})()
-            self._draw_mini_gauge(
-                px + 280, y + 2, 160, 16, grid_req, grid_act, grid_mock
-            )
-            y += 28
+        # The grid is the slack: it has no setpoint, only a realized flow
+        grid_act = self._to_float(self._last_output.get("grid_power", 0.0))
+        line = f"{'grid':14} {'':7}    {grid_act:7.1f}"
+        self.screen.blit(self.font.render(line, True, COLORS["text"]), (px + 14, y))
+        y += 28
 
         # External data in panel
         y += 8
@@ -514,13 +484,12 @@ class MicrogridRenderer:
             self.font.render(price_line, True, COLORS["price"]), (px + 14, y)
         )
         bal_color = (50, 255, 50) if self.balance >= 0 else (255, 80, 80)
-        bal_line = f"Bal: ${self.balance:,.2f}"
+        bal_line = f"Net: ${self.balance:,.2f}"
         bal_text = self.font.render(bal_line, True, bal_color)
         self.screen.blit(bal_text, (px + pw - bal_text.get_width() - 14, y))
         y += 24
         if self.weather:
             w_line = (
-                f"T:{self.weather.get('temperature', 0):.1f}C  "
                 f"C:{self.weather.get('cloud_cover', 0):.1f}  "
                 f"W:{self.weather.get('wind_speed', 0):.1f}"
             )
@@ -528,14 +497,6 @@ class MicrogridRenderer:
                 self.font.render(w_line, True, COLORS["weather"]), (px + 14, y)
             )
             y += 24
-
-        # Fallback note (one-step temporary indicator)
-        if has_fallback:
-            fallback_reason = self._last_action["_ems_fallback_reason"]
-            note = self.font.render(
-                f"[WARN] {fallback_reason}", True, ALARM_COLORS["curtailment"]
-            )
-            self.screen.blit(note, (px + 14, y))
 
     def _draw_mini_gauge(
         self,
@@ -624,15 +585,6 @@ class MicrogridRenderer:
             tx = (surf_w - text.get_width()) // 2
             ty = (surf_h - text.get_height()) // 2
             self.screen.blit(text, (tx, ty))
-        elif self.bankrupt_flash > 0:
-            alpha = int(120 * (self.bankrupt_flash / 45))
-            overlay = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
-            overlay.fill((*ALARM_COLORS["bankrupt"], alpha))
-            self.screen.blit(overlay, (0, 0))
-            text = self.big_font.render("BANKRUPT", True, (0, 0, 0))
-            tx = (surf_w - text.get_width()) // 2
-            ty = (surf_h - text.get_height()) // 2
-            self.screen.blit(text, (tx, ty))
 
     # ------------------------------------------------------------------
     # Data extraction
@@ -681,24 +633,11 @@ class MicrogridRenderer:
         return 0.0
 
     def _update_external_data(self, out: dict) -> None:
-        obs = out.get("observation", {})
-        price_val = obs.get("price")
-        if isinstance(price_val, dict):
-            self.price = float(price_val.get("price", 0.0))
-        elif price_val is not None:
-            self.price = float(price_val)
-
-        for key in ("weather", "temperature", "cloud_cover", "wind_speed"):
-            if key in obs:
-                if isinstance(obs[key], dict):
-                    self.weather.update(obs[key])
-                else:
-                    self.weather[key] = obs[key]
-
-        # Also try top-level price if present in component_results
-        for res in out.get("component_results", {}).values():
-            if isinstance(res, dict) and "price" in res:
-                self.price = float(res["price"])
+        if "price" in out:
+            self.price = self._to_float(out["price"])
+        for readings in out.get("observation", {}).values():
+            if isinstance(readings, dict) and "cloud_cover" in readings:
+                self.weather = {k: self._to_float(v) for k, v in readings.items()}
 
     def _detect_curtailment(self, out: dict) -> set[str]:
         curtailed: set[str] = set()
