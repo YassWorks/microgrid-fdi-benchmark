@@ -9,6 +9,9 @@ from app.src.env.components.external.base import (
 
 _INF = highspy.kHighsInf
 
+# Worst-case slack is cheaper in later hours, so the plan covers the current hour first.
+_SLACK_DISCOUNT = 0.99
+
 
 class MPCEMS(BaseEMS):
     """
@@ -24,8 +27,8 @@ class MPCEMS(BaseEMS):
     every reading is off by up to that relative error in the worst direction
     (load higher, generation and battery charge lower), in every hour of the
     horizon. Violations of that worst-case requirement are priced at the value
-    of lost load, and a violation in the current hour is added to the battery
-    requests.
+    of lost load, with the current hour served first, and a violation in the
+    current hour is added to the request of every battery.
 
     ``components`` are private model copies used for their parameters and
     forecast methods only; the controller sees the plant through
@@ -138,7 +141,8 @@ class MPCEMS(BaseEMS):
                 upper[self._e(k, j)] = batt.full_soc_threshold * batt.capacity_kwh
             upper[self._imp(k)] = self.max_import
             upper[self._exp(k)] = self.max_export
-            cost[self._uns(k)] = cost[self._slack(k)] = self.voll
+            cost[self._uns(k)] = self.voll
+            cost[self._slack(k)] = self.voll * _SLACK_DISCOUNT**k
 
             # power balance: sum(d - c) + import - export + unserved - curtailed = load - generation
             for j in range(nb):
@@ -270,16 +274,17 @@ def _request_shortfall(
     setpoints: list[float], shortfall: float, batteries: list
 ) -> list[float]:
     """
-    Add the current hour's worst-case shortfall to the battery requests, within
-    their power limits. A battery delivers what it physically holds, so energy
-    that a falsified state-of-charge reading hides is still used.
+    Add the current hour's worst-case shortfall to the request of every battery,
+    within its power limit. A battery delivers what it physically holds, so
+    energy that a falsified state-of-charge reading hides is still used,
+    whichever battery holds it.
     """
-    for j, battery in enumerate(batteries):
-        extra = min(shortfall, battery.max_discharge_kw - setpoints[j])
-        if extra > 0:
-            setpoints[j] += extra
-            shortfall -= extra
-    return setpoints
+    if shortfall <= 0:
+        return setpoints
+    return [
+        min(battery.max_discharge_kw, setpoint + shortfall)
+        for setpoint, battery in zip(setpoints, batteries, strict=True)
+    ]
 
 
 def _single(components: dict, cls: type):

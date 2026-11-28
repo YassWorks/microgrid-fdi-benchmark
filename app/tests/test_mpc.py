@@ -74,12 +74,33 @@ def test_episode_result_does_not_depend_on_earlier_episodes(config):
     assert run_episode(env, ems, seed=5) == alone
 
 
-def test_worst_case_shortfall_is_requested_within_power_limits(config):
+def test_worst_case_shortfall_is_requested_from_every_battery(config):
     batteries = list(build_ems(config, "mpc_robust").batteries.values())
     assert _request_shortfall([10.0, 0.0, 0.0], 0.0, batteries) == [10.0, 0.0, 0.0]
-    assert _request_shortfall([70.0, -20.0, 0.0], 30.0, batteries) == [75.0, 5.0, 0.0]
+    assert _request_shortfall([70.0, -20.0, 0.0], 30.0, batteries) == [75.0, 10.0, 30.0]
     assert _request_shortfall([75.0, 125.0, 40.0], 500.0, batteries) == [
         75.0,
         125.0,
         50.0,
     ]
+
+
+def test_robust_mpc_uses_energy_that_the_readings_hide(config):
+    """Dark, windless afternoon with one charged battery, under both bias attacks."""
+    from app.src.attacks.scripted import BiasAttacker
+
+    for mode in ("optimistic", "pessimistic"):
+        env = build_env(config, attacker=BiasAttacker(0.1, mode))
+        env.reset(seed=0)
+        components = env.system.components
+        for name, soc in (("battery_1", 0.2), ("battery_2", 0.6), ("battery_3", 0.2)):
+            components[name].soc = soc
+        components["weather"].cloud_mean = 1.0
+        components["weather"].wind_mean = 0.0
+        components["weather"]._cloud.x = components["weather"]._wind.x = 0.0
+        env.time = 14
+        env.system.advance(env._context())
+        obs = env._observe()
+        _, _, _, _, info = env.step(build_ems(config, "mpc_robust").decide(obs))
+        assert info["load_demand"] > 100
+        assert info["unserved_kwh"] == 0.0
