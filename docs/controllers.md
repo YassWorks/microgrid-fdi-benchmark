@@ -1,0 +1,58 @@
+# Controllers
+
+A controller (EMS) maps one observation to one action dict. All controllers implement `BaseEMS.decide(observation)` (`app/src/ems/base.py`) and see the plant only through the observation, which an attacker may have falsified.
+
+Named controllers live under `controllers` in `config.yml` and are built with `build_ems(config, name)`.
+
+## MPC (`type: mpc`)
+
+`MPCEMS` (`app/src/ems/mpc.py`) plans the next 24 hours with a linear program every hour and applies the first hour's battery setpoints.
+
+- Forecasts: built from the current observation with the component `forecast` methods. The first hour is the reading itself.
+- Objective: the same hourly cost the simulator charges (energy, grid fee, battery wear, value of lost load), minus `terminal_value` $/kWh for the energy left in the batteries at the end of the horizon.
+- Constraints: power balance, battery energy balance and limits, grid limits.
+- Solver: HiGHS (`highspy`). The model is built once and only its bounds and costs change between hours.
+
+Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`, `import_margin_kw`.
+
+## Robust MPC (`robust_epsilon > 0`)
+
+Same planner, plus a worst-case requirement: the battery plan must keep the import within its limit even if every reading is off by up to `robust_epsilon` in the bad direction (load higher, generation and battery charge lower). A shortfall against that requirement is priced at the value of lost load.
+
+- For the current hour this means: no falsification within the budget can cause unserved load, as long as the batteries can deliver the plan.
+- The cost of the protection is a higher bill when nobody attacks.
+
+## RL (`type: rl`)
+
+`RLEMS` (`app/src/ems/rl.py`) applies a trained SAC policy.
+
+- Input: the flat observation vector, normalised with the statistics saved at training time.
+- Output: one value in [-1, 1] per battery, scaled to its charge or discharge limit (`battery_action` in `app/src/rl/envs.py`). Generators stay at full intensity.
+- The policy acts deterministically.
+
+A saved policy is two files: `<path>.zip` (SAC model) and `<path>_vecnormalize.pkl` (normalisation statistics).
+
+## Training an RL controller
+
+```
+uv run python -m app.scripts.train controller --out models/rl_s0 --seed 0 --timesteps 150000
+```
+
+- Training episodes last one week and start with a random charge in every battery.
+- Settings are in `SAC_KWARGS` (`app/src/rl/train.py`).
+- Training runs on one CPU thread. Run several seeds in parallel, one process each.
+
+## Adversarial training
+
+Continue a trained controller under attack:
+
+```
+uv run python -m app.scripts.train controller --out models/rl_adv_s0 --seed 0 --timesteps 100000 \
+    --init models/rl_s0 --epsilon 0.1 --attackers models/atk_rl_s0
+```
+
+Each episode draws one attacker from a pool (uniform noise, optimistic bias, pessimistic bias and every saved attacker passed with `--attackers`), or no attacker with probability `--clean-prob` (default 0.2). `--init` also needs the `<path>_replay.pkl` file that training writes next to the model.
+
+## Adding a controller
+
+Subclass `BaseEMS`, add a branch for its `type` in `build_ems` (`app/src/factory.py`) and give it a name under `controllers` in `config.yml`. It can then be trained against and evaluated by name.
