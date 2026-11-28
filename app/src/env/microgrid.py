@@ -1,31 +1,28 @@
-from collections import deque
 from typing import ClassVar
 
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from app.src.attacks.base import BaseAttacker
 from app.src.env.composite.microgrid_system import MicrogridSystem
-from app.src.env.rendering.renderer import MicrogridRenderer
-from app.src.utils.logger import get_logger
-
-logger = get_logger(__name__)
+from app.src.env.obs_codec import ObsCodec
 
 
 class MicrogridEnv(gym.Env):
     """
-    Custom Gym environment for microgrid management.
+    Hourly microgrid dispatch as a Gymnasium environment.
 
-    Action space:
-        Dict of component-level setpoints. Each controllable device gets
-        its own key. The EMS decides power setpoints. System enforces
-        power balance, curtailment, and blackout.
+    Each step is one hour. The observation holds the sensor readings for the
+    hour about to be dispatched (load, available generation, weather, price,
+    battery state of charge) plus the clock. The action sets generation
+    intensity and battery power for that hour. The reward is minus the hourly
+    cost in $. Episodes never terminate early; they are truncated after
+    ``episode_horizon`` hours.
 
-    Observation space:
-        Dict with global state + per-component observations.
-        Each component has its own dict (price at ``obs["price"]["price"]``,
-        weather under ``obs["weather"]``); generators also expose
-        ``available_power``.
+    With an attacker, the returned observation is the falsified one and
+    ``info["true_observation"]`` (and ``true_observation`` after reset) holds
+    the real readings as a flat vector in ``codec`` order.
     """
 
     metadata: ClassVar[dict] = {
@@ -36,125 +33,75 @@ class MicrogridEnv(gym.Env):
     def __init__(
         self,
         system: MicrogridSystem,
-        obs_history: int = 1,
         episode_horizon: int = 720,
-        max_import_kw: float = 100.0,
-        max_export_kw: float = 100.0,
-        initial_balance: float = 1000.0,
+        attacker: BaseAttacker | None = None,
         render_mode: str | None = None,
     ):
         super().__init__()
 
         self.system = system
-        self.obs_history = max(1, int(obs_history))
-        self.episode_horizon = episode_horizon
-        self.max_import_kw = max_import_kw
-        self.max_export_kw = max_export_kw
-        self.initial_balance = initial_balance
-        self.balance = initial_balance
-        self.np_random = np.random.default_rng()
-        self.time = 0
+        self.episode_horizon = int(episode_horizon)
+        self.attacker = attacker
         self.render_mode = render_mode
         self.renderer = None
+
+        self.time = 0
+        self.cumulative_cost = 0.0
+        self.true_observation: np.ndarray | None = None
         self._last_action: dict = {}
         self._last_output: dict = {}
-        self._last_reward: float = 0.0
-        # history buffers (most recent at the right end)
-        self._action_history: deque = deque(maxlen=self.obs_history)
-        self._reward_history: deque = deque(maxlen=self.obs_history)
 
         self.action_space = self._build_action_space()
         self.observation_space = self._build_observation_space()
-
-        logger.info(
-            f"Initialized MicrogridEnv with horizon={episode_horizon}, "
-            f"max_import={max_import_kw}, max_export={max_export_kw}, "
-            f"initial_balance={initial_balance}, render_mode={render_mode}"
-        )
+        self.codec = ObsCodec(self.observation_space)
+        if self.attacker is not None:
+            self.attacker.bind(self.codec)
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
 
-        self.np_random = self._np_random
-
         self.time = 0
-        self.balance = self.initial_balance
+        self.cumulative_cost = 0.0
         self._last_action = {}
         self._last_output = {}
-        self._last_reward = 0.0
-        self._action_history.clear()
-        self._reward_history.clear()
 
-        ctx = self._build_step_context()
-        self.system.reset(ctx)
+        self.system.reset(self._context())
+        if self.attacker is not None:
+            self.attacker.reset(seed)
 
         if self.renderer is not None:
             self.renderer.reset_episode()
-            self.render()
 
-        raw_obs = self.system.get_raw_obs(ctx)
-        return self._build_observation(raw_obs), {}
+        return self._observe(), {}
 
     def step(self, action):
+        out = self.system.step(self._context(), action)
+        self.cumulative_cost += out["cost"]
+
         self.time += 1
-        ctx = self._build_step_context()
+        self.system.advance(self._context())
+        obs = self._observe()
 
-        out = self.system.step(ctx, action, previous_action=self._last_action)
-
-        self.balance += out["grid_financial_delta"]
-
-        terminated, termination_penalty, termination_reason = (
-            self._termination_from_limits(out)
-        )
-        truncated = self.time >= self.episode_horizon
-
-        base_reward = float(out["reward"])
-        reward = base_reward - termination_penalty
-
-        out["balance"] = float(self.balance)
-        out["termination_reason"] = termination_reason
-        out["termination_penalty"] = termination_penalty
-        out["reward"] = reward
-
-        # expose reward components for debugging/monitoring
-        out["reward_components"] = {
-            "base_reward": base_reward,
-            "grid_financial_delta": float(out["grid_financial_delta"]),
-            "curtailment_penalty": float(out["curtailment_penalty"]),
-            "battery_degradation_penalty": float(out["battery_degradation_penalty"]),
-            "grid_exchange_penalty": float(out["grid_exchange_penalty"]),
-            "action_variation_penalty": float(out["action_variation_penalty"]),
-            "soc_centering_penalty": float(out.get("soc_centering_penalty", 0.0)),
-            "balance_reserve_penalty": float(out.get("balance_reserve_penalty", 0.0)),
-            "battery_reserve_penalty": float(out.get("battery_reserve_penalty", 0.0)),
-            "termination_penalty": termination_penalty,
-        }
-
-        # push to history buffers and update last-action/reward
-        self._action_history.append(action if isinstance(action, dict) else {})
-        self._reward_history.append(reward)
+        out["observation"] = obs
+        out["true_observation"] = self.true_observation
         self._last_action = action
-        self._last_reward = reward
-
-        obs = self._build_observation(out["observation"])
-
-        # store for renderer
         self._last_output = out
 
         if self.render_mode is not None:
-            self.render(terminated=terminated)
+            self.render()
 
-        logger.debug(f"Step {self.time}: Reward={reward}, Done={terminated}")
+        truncated = self.time >= self.episode_horizon
+        return obs, -float(out["cost"]), False, truncated, out
 
-        return obs, reward, terminated, truncated, out
-
-    def render(self, terminated: bool = False):
+    def render(self):
         if self.render_mode is None:
             return None
         if self.renderer is None:
+            from app.src.env.rendering.renderer import MicrogridRenderer
+
             self.renderer = MicrogridRenderer(self.system.components, self.render_mode)
         self.renderer.update(
-            self._last_action, self._last_output, self.time, self.balance, terminated
+            self._last_action, self._last_output, self.time, -self.cumulative_cost
         )
         self.renderer.process_events()
         frame = self.renderer.render()
@@ -166,237 +113,62 @@ class MicrogridEnv(gym.Env):
             self.renderer.close()
             self.renderer = None
 
+    # --- Helpers
+
     def _build_action_space(self) -> spaces.Dict:
         """
-        Build the action space: one setpoint per controllable device.
+        One setpoint per controllable device.
 
-        * Generation: ``intensity`` in [0, 1]  (fraction of available power)
-        * Storage:    ``p_set`` in [-max_charge, +max_discharge]
+        * Generation: ``intensity`` in [0, 1] (fraction of available power)
+        * Storage:    ``p_set`` in [-max_charge, +max_discharge] kW
                       (positive = discharge, negative = charge)
-        * Grid:       ``p_set`` in [-max_export, +max_import]
-                      (positive = import / buy, negative = export / sell)
         """
         action_dict: dict[str, spaces.Space] = {}
-
         for name, comp in self.system.components.items():
             if comp.type == "generation":
                 action_dict[name] = spaces.Dict(
                     {"intensity": spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32)}
                 )
             elif comp.type == "storage":
-                max_charge = float(comp.max_charge_kw)
-                max_discharge = float(comp.max_discharge_kw)
                 action_dict[name] = spaces.Dict(
                     {
                         "p_set": spaces.Box(
-                            -max_charge,
-                            max_discharge,
+                            -float(comp.max_charge_kw),
+                            float(comp.max_discharge_kw),
                             shape=(1,),
                             dtype=np.float32,
                         )
                     }
                 )
-
-        action_dict["grid"] = spaces.Dict(
-            {
-                "p_set": spaces.Box(
-                    -self.max_export_kw,
-                    self.max_import_kw,
-                    shape=(1,),
-                    dtype=np.float32,
-                )
-            }
-        )
-
         return spaces.Dict(action_dict)
 
     def _build_observation_space(self) -> spaces.Dict:
-        """
-        Build the observation space.
-
-        Global keys (top-level):
-            * time_of_day_sin / cos
-            * episode_progress
-            * balance (balance / initial_balance)
-            * reward_history
-            * max_import_kw / max_export_kw
-            * action_history
-
-        Per-component keys:
-            * Declared via ``comp.observation_spec`` on each class.
-            * Renewable generators expose ``available_power`` so the EMS
-              knows the headroom for curtailment decisions.
-        """
         obs_dict: dict[str, spaces.Space] = {
-            "time_of_day_sin": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
-            "time_of_day_cos": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
-            "episode_progress": spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32),
-            "balance": spaces.Box(-1e6, 1e6, shape=(1,), dtype=np.float32),
-            "reward_history": spaces.Box(
-                -1e6, 1e6, shape=(self.obs_history,), dtype=np.float32
-            ),
-            "max_import_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
-            "max_export_kw": spaces.Box(0, 1e4, shape=(1,), dtype=np.float32),
-            "action_history": self._build_action_history_space(
-                self.action_space, self.obs_history
-            ),
+            "hour_sin": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
+            "hour_cos": spaces.Box(-1, 1, shape=(1,), dtype=np.float32),
         }
-
         for name, comp in self.system.components.items():
-            spec = comp.observation_spec
+            if not comp.observation_spec:
+                continue
             obs_dict[name] = spaces.Dict(
                 {
                     key: spaces.Box(low, high, shape=(1,), dtype=np.float32)
-                    for key, (low, high) in spec.items()
+                    for key, (low, high) in comp.observation_spec.items()
                 }
             )
-
         return spaces.Dict(obs_dict)
 
-    # --- Helpers
+    def _observe(self) -> dict:
+        angle = 2 * np.pi * (self.time % 24) / 24
+        readings = self.system.observe(self._context())
+        readings["hour_sin"] = np.sin(angle)
+        readings["hour_cos"] = np.cos(angle)
 
-    def _build_observation(self, raw_obs: dict) -> dict:
-        """
-        Convert the raw system observation into a Gymnasium-compatible dict.
-        This is what will get fed to the EMS.
-        """
-        hour = self.time % 24
-        obs: dict[str, np.ndarray | dict] = {
-            "time_of_day_sin": np.array(
-                [np.sin(2 * np.pi * hour / 24)], dtype=np.float32
-            ),
-            "time_of_day_cos": np.array(
-                [np.cos(2 * np.pi * hour / 24)], dtype=np.float32
-            ),
-            "episode_progress": np.array(
-                [min(self.time / max(self.episode_horizon, 1), 1.0)], dtype=np.float32
-            ),
-            # normalize balance by initial_balance to keep scale comparable
-            "balance": np.array(
-                [self.balance / max(self.initial_balance, 1.0)], dtype=np.float32
-            ),
-            "reward_history": np.asarray(
-                list(self._reward_history)
-                + [0.0] * max(0, self.obs_history - len(self._reward_history)),
-                dtype=np.float32,
-            ),
-            "max_import_kw": np.array([self.max_import_kw], dtype=np.float32),
-            "max_export_kw": np.array([self.max_export_kw], dtype=np.float32),
-            "action_history": self._build_action_history_obs_list(
-                list(self._action_history), self.action_space, self.obs_history
-            ),
-        }
+        vector = self.codec.flatten(readings)
+        self.true_observation = vector
+        if self.attacker is not None:
+            vector = self.attacker.perturb(vector)
+        return self.codec.unflatten(vector)
 
-        for name, space in self.observation_space.spaces.items():
-            if name in obs:
-                continue  # already handled above
-
-            comp_obs = raw_obs[name]
-            if isinstance(space, spaces.Dict):
-                obs[name] = {
-                    key: np.array(
-                        [float(comp_obs[key])],
-                        dtype=np.float32,
-                    )
-                    for key in space.spaces
-                }
-
-        return self._apply_env_observation_attack(obs)
-
-    def _apply_env_observation_attack(self, obs: dict) -> dict:
-        attacker = self.system.attacker
-        if attacker is None:
-            return obs
-        if getattr(attacker, "observation_attack_scope", "system") != "env":
-            return obs
-        return attacker.attack_observation(obs)
-
-    def _build_action_history_space(
-        self, space: spaces.Space, length: int
-    ) -> spaces.Space:
-        """
-        Return a space describing a history of `length` actions matching `space`.
-
-        For Boxes the returned Box has leading dimension `length`.
-        For Dicts the function recurses.
-        """
-        if isinstance(space, spaces.Dict):
-            return spaces.Dict(
-                {
-                    key: self._build_action_history_space(subspace, length)
-                    for key, subspace in space.spaces.items()
-                }
-            )
-        if isinstance(space, spaces.Box):
-            low = np.asarray(space.low, dtype=np.float32)
-            high = np.asarray(space.high, dtype=np.float32)
-            new_shape = (length,) + space.shape
-            low_rep = np.repeat(low.reshape((1,) + space.shape), length, axis=0)
-            high_rep = np.repeat(high.reshape((1,) + space.shape), length, axis=0)
-            return spaces.Box(
-                low=low_rep, high=high_rep, shape=new_shape, dtype=np.float32
-            )
-        raise TypeError(f"Unsupported action space type: {type(space)}")
-
-    def _build_action_history_obs_list(
-        self, values: list, space: spaces.Space, length: int
-    ):
-        """
-        Construct an observation object representing the last `length` actions.
-
-        `values` is a list of action dicts (most recent last). Missing entries are zero-filled.
-        """
-        # pad to length with None
-        pad = [None] * max(0, length - len(values))
-        seq = pad + values[-length:]
-
-        if isinstance(space, spaces.Dict):
-            return {
-                key: self._build_action_history_obs_list(
-                    [v.get(key) if v else None for v in seq], subspace, length
-                )
-                for key, subspace in space.spaces.items()
-            }
-
-        if isinstance(space, spaces.Box):
-            # build array shape (length, *space.shape)
-            arrs = []
-            for v in seq:
-                if v is None:
-                    arrs.append(np.zeros(space.shape, dtype=np.float32))
-                else:
-                    arr = np.asarray(v, dtype=np.float32).reshape(space.shape)
-                    arrs.append(arr.astype(np.float32))
-            return np.stack(arrs, axis=0)
-
-        raise TypeError(f"Unsupported action space type: {type(space)}")
-
-    def _build_step_context(self) -> dict:
-        return {
-            "time": self.time,
-            "rng": self.np_random,
-            "dt_hours": 1.0,
-            "balance": float(self.balance),
-            "initial_balance": float(self.initial_balance),
-        }
-
-    def _termination_from_limits(self, out: dict) -> tuple[bool, float, str | None]:
-        """
-        Check hard operational limits.
-
-        Possibilities:
-        * Blackout: any blackout event causes immediate termination with a penalty.
-        * Bankruptcy: if balance goes negative, terminate with a penalty proportional to the shortfall.
-        """
-        blackout = float(out["blackout"])
-        if blackout > 0:
-            return True, float(out["blackout_penalty"]), "blackout"
-
-        if self.balance < 0:
-            bankruptcy_penalty = float(
-                self.system.penalties["bankruptcy_penalty_per_kwh"]
-            )
-            penalty = abs(self.balance) * bankruptcy_penalty
-            return True, penalty, "bankruptcy"
-
-        return False, 0.0, None
+    def _context(self) -> dict:
+        return {"time": self.time, "rng": self.np_random, "dt_hours": 1.0}

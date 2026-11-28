@@ -4,16 +4,7 @@ from app.src.env.components.base import BaseComponent
 
 
 class BaseESSComponent(BaseComponent):
-    observation_spec: ClassVar[dict[str, tuple[float, float]]] = {
-        "power": (-1e4, 1e4),
-        "soc": (0, 1),
-        "max_charge_kw": (0, 1e4),
-        "max_discharge_kw": (0, 1e4),
-        "capacity_kwh": (0, 1e4),
-        "efficiency": (0, 1),
-        "full_soc_threshold": (0, 1),
-        "min_discharge_soc": (0, 1),
-    }
+    observation_spec: ClassVar[dict[str, tuple[float, float]]] = {"soc": (0, 1)}
 
     def __init__(
         self,

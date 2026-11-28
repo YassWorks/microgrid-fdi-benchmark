@@ -19,8 +19,14 @@ class Battery(BaseESSComponent):
         super().__init__(name=name, config=config)
 
     def reset(self, ctx: dict) -> None:
-        init_soc = self.config["init_soc"]
-        self.soc = float(init_soc)
+        soc_range = self.config.get("init_soc_range")
+        if soc_range is None:
+            self.soc = float(self.config["init_soc"])
+        else:
+            self.soc = float(ctx["rng"].uniform(*soc_range))
+
+    def observe(self, ctx: dict) -> dict:
+        return {"soc": self.soc}
 
     def step(self, ctx: dict, setpoints: dict) -> dict:
         p_set = float(setpoints["p_set"])
