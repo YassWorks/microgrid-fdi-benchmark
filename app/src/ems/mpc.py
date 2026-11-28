@@ -59,6 +59,10 @@ class MPCEMS(BaseEMS):
 
         self._build_model()
 
+    def reset(self) -> None:
+        # Drop the warm-start basis so an episode does not depend on the one before it.
+        self._solver.clearSolver()
+
     def decide(self, observation: dict) -> dict:
         hour = _hour_of_day(observation)
         load, generation, price, soc = self._forecast(observation, hour)

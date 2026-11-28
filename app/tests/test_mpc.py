@@ -64,3 +64,11 @@ def test_robust_mpc_serves_all_load_under_optimistic_bias(config):
 def test_unknown_controller_name_is_rejected(config):
     with pytest.raises(ValueError):
         build_ems(config, "does_not_exist")
+
+
+def test_episode_result_does_not_depend_on_earlier_episodes(config):
+    env = build_env(config)
+    ems = build_ems(config, "mpc")
+    alone = run_episode(env, build_ems(config, "mpc"), seed=5)
+    run_episode(env, ems, seed=4)
+    assert run_episode(env, ems, seed=5) == alone
