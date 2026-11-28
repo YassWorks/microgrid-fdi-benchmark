@@ -5,6 +5,7 @@ from app.scripts.make_figures import (
     METRICS,
     attack_class,
     attack_target,
+    design_budget_rows,
     family,
     family_summary,
     scenario_means,
@@ -141,3 +142,30 @@ def test_family_summary_averages_instances_under_their_own_costliest_attack():
     assert strongest_row["unserved_kwh_mean"] == 15.0
     assert strongest_row["unserved_kwh_min"] == 10.0
     assert strongest_row["unserved_kwh_max"] == 20.0
+
+
+def test_design_budget_rows_use_only_the_attacks_every_design_faced():
+    def row(controller, attack, epsilon, total):
+        return {
+            "controller": controller,
+            "attack": attack,
+            "epsilon": epsilon,
+            "total_cost_per_day": total,
+        }
+
+    means = pd.DataFrame(
+        [
+            row("mpc_robust", "none", 0.0, 1.0),
+            row("mpc_robust", "noise", 0.1, 2.0),
+            row("mpc_robust", "models/atk_mpc_robust_s0", 0.1, 5.0),
+            row("mpc_robust", "models/atk_mpc_s0", 0.1, 9.0),
+            row("mpc_robust_20", "bias_optimistic", 0.1, 3.0),
+            row("models/rl_s0", "noise", 0.1, 7.0),
+        ]
+    )
+    picked = design_budget_rows(means)
+    assert list(zip(picked["design_budget"], picked["epsilon"], picked["attack"])) == [
+        (0.1, 0.0, "none"),
+        (0.1, 0.1, "models/atk_mpc_robust_s0"),
+        (0.2, 0.1, "bias_optimistic"),
+    ]

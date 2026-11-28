@@ -44,6 +44,13 @@ METRICS = [
     "loss_of_load_hours",
     "mean_soc",
 ]
+# Design budget of every planner in the robust MPC sensitivity table.
+ROBUST_DESIGNS = {
+    "mpc": 0.0,
+    "mpc_robust_05": 0.05,
+    "mpc_robust": 0.1,
+    "mpc_robust_20": 0.2,
+}
 # Attack classes behind each column of the summary and of the main table.
 COLUMNS = {
     "clean": ["none"],
@@ -167,6 +174,43 @@ def write_table(summary: pd.DataFrame, epsilon: float, out: Path) -> None:
         lines.append(f"{LABELS[fam]} & " + " & ".join(cells) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     (out / "table_main.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def design_budget_rows(means: pd.DataFrame) -> pd.DataFrame:
+    """
+    Robust MPC design budgets side by side, each under its costliest attack
+    among those every design faced: the scripted attacks and the attackers
+    trained against the robust MPC. Clean runs carry budget 0.
+    """
+    shared = means["attack"].isin(["none", *SCRIPTED]) | (
+        means["attack"].map(attack_target) == "mpc_robust"
+    )
+    rows = means[shared & means["controller"].isin(ROBUST_DESIGNS)]
+    idx = rows.groupby(["controller", "epsilon"])["total_cost_per_day"].idxmax()
+    picked = rows.loc[idx].copy()
+    picked["design_budget"] = picked["controller"].map(ROBUST_DESIGNS)
+    return picked.sort_values(["design_budget", "epsilon"])
+
+
+def write_design_table(rows: pd.DataFrame, out: Path) -> None:
+    budgets = sorted(rows["epsilon"].unique())
+    lines = [
+        "\\begin{tabular}{l" + "r" * (1 + len(budgets)) + "}",
+        "\\toprule",
+        f" & Clean & \\multicolumn{{{len(budgets)}}}{{c}}{{ENS at attack budget $\\varepsilon$}} \\\\",
+        f"\\cmidrule(lr){{3-{2 + len(budgets)}}}",
+        "Design budget $\\varepsilon_r$ & cost & "
+        + " & ".join("0" if b == 0 else f"{b:g}" for b in budgets)
+        + " \\\\",
+        "\\midrule",
+    ]
+    for design, group in rows.groupby("design_budget"):
+        clean = group[group["epsilon"] == 0]["operating_cost_per_day"].iloc[0]
+        ens = " & ".join(f"{value:.1f}" for value in group["unserved_kwh"])
+        label = "0 (MPC)" if design == 0 else f"{design:g}"
+        lines.append(f"{label} & {clean:.1f} & {ens} \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    (out / "table_design.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 # --- Figures
@@ -308,6 +352,10 @@ def main() -> None:
     summary.to_csv(args.out / "family_summary.csv", index=False)
     write_table(summary, args.epsilon, args.out)
     plot_budget(summary, args.out)
+    designs = design_budget_rows(means)
+    if designs["controller"].nunique() == len(ROBUST_DESIGNS):
+        designs.to_csv(args.out / "design_budget.csv", index=False)
+        write_design_table(designs, args.out)
     plot_transfer(means, args.epsilon, args.out)
     print(f"Wrote tables and figures to {args.out}")
 
