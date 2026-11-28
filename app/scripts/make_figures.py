@@ -43,6 +43,11 @@ def family(controller: str) -> str:
     return re.sub(r"_s\d+$", "", name)
 
 
+def training_seed(name: str) -> int | None:
+    match = re.search(r"_s(\d+)$", Path(name).name)
+    return int(match.group(1)) if match else None
+
+
 def attack_target(attack: str) -> str | None:
     """Family a learned attacker was trained against, or None for scripted attacks."""
     match = re.match(r"atk_(.+?)(_e\d+)?_s\d+$", Path(attack).name)
@@ -50,11 +55,20 @@ def attack_target(attack: str) -> str | None:
 
 
 def attack_class(row) -> str:
+    """
+    ``learned``: the attacker was trained against this very controller (for SAC
+    controllers, the model with the same training seed). ``transfer``: it was
+    trained against another controller.
+    """
     if row["attack"] in ("none", "noise"):
         return row["attack"]
     if row["attack"].startswith("bias"):
         return "bias"
-    return "learned" if attack_target(row["attack"]) == row["family"] else "transfer"
+    if attack_target(row["attack"]) != row["family"]:
+        return "transfer"
+    seed = training_seed(row["controller"])
+    own = seed is None or seed == training_seed(row["attack"])
+    return "learned" if own else "transfer"
 
 
 def load(results: Path) -> pd.DataFrame:
@@ -102,7 +116,7 @@ def _cell(rows: pd.DataFrame, fam: str, metric: str, digits: int) -> str:
         return "--"
     if len(values) == 1:
         return f"{values.iloc[0]:.{digits}f}"
-    return f"{values.mean():.{digits}f} \\,{{\\scriptsize$\\pm${values.std(ddof=0):.{digits}f}}}"
+    return f"{values.mean():.{digits}f} \\,{{\\scriptsize$\\pm${values.std(ddof=1):.{digits}f}}}"
 
 
 def write_table(means: pd.DataFrame, epsilon: float, out: Path) -> None:
@@ -207,12 +221,21 @@ def plot_budget(means: pd.DataFrame, out: Path) -> None:
 
 
 def plot_transfer(means: pd.DataFrame, epsilon: float, out: Path) -> None:
-    """Energy not served for every attack source (rows) against every controller family (columns)."""
+    """
+    Energy not served for every attack source (rows) against every controller
+    family (columns). Each cell takes, per controller, the costliest attacker of
+    that source, then averages over the controllers of the family.
+    """
     at = means[np.isclose(means["epsilon"], epsilon)].copy()
     at["source"] = at["attack"].map(lambda a: attack_target(a) or a)
     sources = [s for s in [*SCRIPTED, *FAMILIES] if s in set(at["source"])]
-    per_instance = at.groupby(["source", "family", "controller"])["unserved_kwh"].max()
-    grid = per_instance.groupby(["source", "family"]).mean().unstack("family")
+    idx = at.groupby(["source", "controller"])["total_cost_per_day"].idxmax()
+    grid = (
+        at.loc[idx]
+        .groupby(["source", "family"])["unserved_kwh"]
+        .mean()
+        .unstack("family")
+    )
     grid = grid.reindex(
         index=sources, columns=[f for f in FAMILIES if f in grid.columns]
     )
