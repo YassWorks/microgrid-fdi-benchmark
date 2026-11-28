@@ -30,6 +30,7 @@ uv run python -m app.scripts.evaluate --out results/<run> \
 - Attacks: `noise`, `bias_optimistic`, `bias_pessimistic`, or saved SAC attacker paths. The clean scenario always runs.
 - Seeds: paper numbers use the default test seeds (1000 to 1029). Training never sees a fixed seed list, so these are held out. For a quick direction check use `--episodes 3` and label the result "smoke run".
 - Every scenario is deterministic given its seed, including attacked ones. The same seed gives every controller the same weather, load and price, so compare per seed (paired).
+- `--append` keeps the scenarios already saved in `--out` and runs only the missing ones, for example after training one more attacker. It refuses when `app/`, `config.yml` or the dependencies differ from the commit of the saved run, or when the seeds differ. `provenance.json` then lists the earlier runs under `earlier_runs`.
 - Rough speed on a laptop core: MPC about 500 to 900 hours per second, RL about 2500. One scenario is `episodes * 720` hours.
 
 Outputs in `results/<run>/`: `episodes.csv` (one row per controller, attack, epsilon and seed) and `provenance.json` (command, git commit and dirty files, full config, sha256 of every model file, package versions).

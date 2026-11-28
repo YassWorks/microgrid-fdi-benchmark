@@ -33,6 +33,9 @@ EPISODE_FIELDS = [
     "mean_soc",
 ]
 
+# Paths whose content decides what an evaluation run produces.
+CODE_PATHS = ["app", "config.yml", "pyproject.toml", "uv.lock"]
+
 # Unserved energy below this many kWh in an hour is rounding, not a loss-of-load hour.
 LOSS_OF_LOAD_THRESHOLD_KWH = 1e-3
 
@@ -95,6 +98,11 @@ def run_episode(env, ems, seed: int) -> dict:
     return totals
 
 
+def attack_epsilon(attack: dict) -> float:
+    spec = attack.get("spec")
+    return spec["epsilon"] if spec else 0.0
+
+
 def evaluate_scenario(
     config: dict, controller: str, attack: dict, seeds: list[int]
 ) -> list[dict]:
@@ -113,7 +121,7 @@ def evaluate_scenario(
         row = {
             "controller": controller,
             "attack": attack["name"],
-            "epsilon": spec["epsilon"] if spec else 0.0,
+            "epsilon": attack_epsilon(attack),
             "seed": seed,
         }
         row.update(run_episode(env, ems, seed))
@@ -131,9 +139,19 @@ def run_benchmark(
     attacks: list[dict],
     seeds: list[int],
     workers: int = 1,
+    skip: frozenset = frozenset(),
 ) -> list[dict]:
-    """Evaluate every controller under every attack and return one row per episode."""
-    jobs = [(config, c, a, seeds) for c in controllers for a in attacks]
+    """
+    Evaluate every controller under every attack and return one row per episode.
+
+    ``skip`` holds the ``(controller, attack name, epsilon)`` scenarios to leave out.
+    """
+    jobs = [
+        (config, c, a, seeds)
+        for c in controllers
+        for a in attacks
+        if (c, a["name"], attack_epsilon(a)) not in skip
+    ]
     if workers <= 1:
         results = [_evaluate_star(job) for job in jobs]
     else:
@@ -142,10 +160,36 @@ def run_benchmark(
     return [row for rows in results for row in rows]
 
 
+def load_results(out_dir: str | Path) -> tuple[list[dict], dict]:
+    """Rows and provenance of a saved run. Row values are strings."""
+    out_dir = Path(out_dir)
+    with open(out_dir / "episodes.csv", newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    with open(out_dir / "provenance.json", encoding="utf-8") as f:
+        return rows, json.load(f)
+
+
+def code_changed_since(commit: str) -> bool:
+    """True when code, config or dependencies differ from ``commit``, uncommitted changes included."""
+    result = subprocess.run(
+        ["git", "diff", "--quiet", commit, "--", *CODE_PATHS], check=False
+    )
+    return result.returncode != 0
+
+
 def save_results(
-    rows: list[dict], out_dir: str | Path, config: dict, model_paths: list[str]
+    rows: list[dict],
+    out_dir: str | Path,
+    config: dict,
+    model_paths: list[str],
+    previous: dict | None = None,
 ) -> Path:
-    """Write ``episodes.csv`` and ``provenance.json`` (commit, config, model hashes, versions)."""
+    """
+    Write ``episodes.csv`` and ``provenance.json`` (commit, config, model hashes, versions).
+
+    ``previous`` is the provenance of a saved run that ``rows`` extend. Its
+    model hashes and run records are carried over.
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -161,7 +205,7 @@ def save_results(
         "git_dirty_files": _git("status", "--short").splitlines(),
         "config": config,
         "models_sha256": {
-            path: _sha256(Path(path + suffix))
+            path + suffix: _sha256(Path(path + suffix))
             for path in sorted(model_paths)
             for suffix in (".zip", "_vecnormalize.pkl")
         },
@@ -171,9 +215,24 @@ def save_results(
             for name in ("stable-baselines3", "torch", "gymnasium", "highspy", "numpy")
         },
     }
+    if previous:
+        _carry_over(previous, provenance)
     with open(out_dir / "provenance.json", "w", encoding="utf-8") as f:
         json.dump(provenance, f, indent=2)
     return out_dir
+
+
+def _carry_over(previous: dict, provenance: dict) -> None:
+    for path, digest in previous["models_sha256"].items():
+        if provenance["models_sha256"].setdefault(path, digest) != digest:
+            raise ValueError(f"{path} changed since the saved run")
+    run_fields = ("generated_at", "command", "git_commit", "git_dirty_files")
+    provenance["earlier_runs"] = [
+        *previous.get("earlier_runs", []),
+        {field: previous[field] for field in run_fields},
+    ]
+    for controller, spec in previous["config"]["controllers"].items():
+        provenance["config"]["controllers"].setdefault(controller, spec)
 
 
 def _git(*args: str) -> str:

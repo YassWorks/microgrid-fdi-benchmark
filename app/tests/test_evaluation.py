@@ -4,6 +4,7 @@ import json
 from app.src.evaluation.benchmark import (
     EPISODE_FIELDS,
     evaluate_scenario,
+    load_results,
     run_benchmark,
     run_episode,
     save_results,
@@ -72,3 +73,28 @@ def test_save_results_writes_episodes_and_provenance(config, tmp_path):
     provenance = json.loads((out / "provenance.json").read_text())
     assert provenance["config"]["episode_horizon"] == config["episode_horizon"]
     assert "git_commit" in provenance
+
+
+def test_skipped_scenarios_do_not_run(config):
+    skip = frozenset({("mpc", "noise", 0.1)})
+    rows = run_benchmark(config, ["mpc"], [CLEAN, NOISE], seeds=[0], skip=skip)
+    assert [row["attack"] for row in rows] == ["none"]
+
+
+def test_extending_a_saved_run_keeps_its_rows_and_records(config, tmp_path):
+    config["episode_horizon"] = 24
+    first = run_benchmark(config, ["mpc"], [CLEAN], seeds=[0])
+    out = save_results(first, tmp_path / "run", config, model_paths=[])
+    saved, previous = load_results(out)
+    previous["models_sha256"] = {"models/a.zip": "abc"}
+
+    second = run_benchmark(config, ["mpc"], [NOISE], seeds=[0])
+    save_results(saved + second, out, config, model_paths=[], previous=previous)
+
+    rows, provenance = load_results(out)
+    assert [row["attack"] for row in rows] == ["none", "noise"]
+    assert float(rows[0]["total_cost"]) == first[0]["total_cost"]
+    assert provenance["models_sha256"] == {"models/a.zip": "abc"}
+    assert [run["command"] for run in provenance["earlier_runs"]] == [
+        previous["command"]
+    ]

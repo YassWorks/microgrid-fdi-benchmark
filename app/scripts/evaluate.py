@@ -9,12 +9,20 @@ Evaluate controllers under attacks and save one row per episode.
 A controller is a name from `controllers` in config.yml or the path of a saved
 SAC controller. An attack is `noise`, `bias_optimistic`, `bias_pessimistic` or
 the path of a saved SAC attacker. The clean (no attack) scenario always runs.
+
+With `--append`, scenarios already saved in the output directory are kept and
+only the missing ones run. Code, config and episode seeds must be unchanged.
 """
 
 import argparse
 from pathlib import Path
 
-from app.src.evaluation.benchmark import run_benchmark, save_results
+from app.src.evaluation.benchmark import (
+    code_changed_since,
+    load_results,
+    run_benchmark,
+    save_results,
+)
 from app.src.factory import load_config
 
 SCRIPTED_ATTACKS = {
@@ -41,7 +49,24 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--config", type=Path, default=None)
+    parser.add_argument(
+        "--append",
+        action="store_true",
+        help="Keep the scenarios saved in --out and run only the missing ones.",
+    )
     return parser.parse_args()
+
+
+def load_saved_run(out: Path, seeds: list[int]) -> tuple[list[dict], dict | None]:
+    """Rows and provenance of the run in ``out``, checked to be extendable with ``seeds``."""
+    if not (out / "episodes.csv").exists():
+        return [], None
+    rows, provenance = load_results(out)
+    if {int(row["seed"]) for row in rows} != set(seeds):
+        raise SystemExit("--append needs the episode seeds of the saved run.")
+    if code_changed_since(provenance["git_commit"]):
+        raise SystemExit("--append needs the code and config of the saved run.")
+    return rows, provenance
 
 
 def main() -> None:
@@ -65,9 +90,15 @@ def main() -> None:
             attacks.append({"name": attack, "spec": {**base, "epsilon": epsilon}})
 
     seeds = list(range(args.seed_start, args.seed_start + args.episodes))
-    rows = run_benchmark(config, args.controllers, attacks, seeds, args.workers)
-    out_dir = save_results(rows, args.out, config, model_paths)
-    print(f"Saved {len(rows)} episodes to {out_dir}")
+    saved, previous = load_saved_run(args.out, seeds) if args.append else ([], None)
+    skip = frozenset(
+        (row["controller"], row["attack"], float(row["epsilon"])) for row in saved
+    )
+    rows = run_benchmark(config, args.controllers, attacks, seeds, args.workers, skip)
+    out_dir = save_results(saved + rows, args.out, config, model_paths, previous)
+    print(
+        f"Saved {len(rows)} new episodes ({len(saved) + len(rows)} in total) to {out_dir}"
+    )
 
 
 if __name__ == "__main__":
