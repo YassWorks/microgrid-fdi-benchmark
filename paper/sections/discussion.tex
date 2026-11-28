@@ -1,0 +1,6 @@
+\section{Discussion}
+\label{sec:discussion}
+
+% RESULT-DEPENDENT PARAGRAPHS GO HERE
+
+\textbf{Limitations.} The benchmark is one simulated microgrid on a single bus with hourly dispatch and one cost model; network constraints, faster control layers and other tariffs may change the picture. A learned attacker is a lower bound on the damage, not the worst case, and the strongest attack is selected on the same test episodes on which it is reported. The attacker is not required to be stealthy: a constant error on every reading would be exposed by consistency checks between load, generation and SoC, and attacks that also evade a detector, as in~\cite{xiao2025invisible,brodamilian2024bifurcation}, are a natural next step. The SAC policies were trained for $250{,}000$ steps on a laptop, with three seeds, default hyperparameters, one-week training episodes and a random initial SoC, while the test episodes last 30 days and start half full; longer training or tuning may narrow the cost gap to MPC. The MPC forecast is deliberately simple, and its wind forecast applies the power curve to the expected wind speed, which biases it low by several kW at lead times of half a day; in a side check this changed the clean cost by about $0.3\,\$$ per day.
