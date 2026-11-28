@@ -24,7 +24,8 @@ class MPCEMS(BaseEMS):
     every reading is off by up to that relative error in the worst direction
     (load higher, generation and battery charge lower), in every hour of the
     horizon. Violations of that worst-case requirement are priced at the value
-    of lost load.
+    of lost load, and a violation in the current hour is added to the battery
+    requests.
 
     ``components`` are private model copies used for their parameters and
     forecast methods only; the controller sees the plant through
@@ -226,7 +227,8 @@ class MPCEMS(BaseEMS):
             raise RuntimeError(f"MPC LP ended with status {solver.getModelStatus()}")
 
         x = solver.getSolution().col_value
-        return [x[self._d(0, j)] - x[self._c(0, j)] for j in range(len(batteries))]
+        setpoints = [x[self._d(0, j)] - x[self._c(0, j)] for j in range(len(batteries))]
+        return _request_shortfall(setpoints, x[self._slack(0)], batteries)
 
     # --- Column and row indices
 
@@ -262,6 +264,22 @@ class MPCEMS(BaseEMS):
 
     def _row_worst(self, k: int) -> int:
         return k * self._rows_per_hour + 1 + len(self.batteries)
+
+
+def _request_shortfall(
+    setpoints: list[float], shortfall: float, batteries: list
+) -> list[float]:
+    """
+    Add the current hour's worst-case shortfall to the battery requests, within
+    their power limits. A battery delivers what it physically holds, so energy
+    that a falsified state-of-charge reading hides is still used.
+    """
+    for j, battery in enumerate(batteries):
+        extra = min(shortfall, battery.max_discharge_kw - setpoints[j])
+        if extra > 0:
+            setpoints[j] += extra
+            shortfall -= extra
+    return setpoints
 
 
 def _single(components: dict, cls: type):

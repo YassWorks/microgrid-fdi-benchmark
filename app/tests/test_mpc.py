@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from app.src.attacks.scripted import BiasAttacker
-from app.src.ems.mpc import _hour_of_day
+from app.src.ems.mpc import _hour_of_day, _request_shortfall
 from app.src.evaluation.benchmark import run_episode
 from app.src.factory import build_ems, build_env
 
@@ -72,3 +72,14 @@ def test_episode_result_does_not_depend_on_earlier_episodes(config):
     alone = run_episode(env, build_ems(config, "mpc"), seed=5)
     run_episode(env, ems, seed=4)
     assert run_episode(env, ems, seed=5) == alone
+
+
+def test_worst_case_shortfall_is_requested_within_power_limits(config):
+    batteries = list(build_ems(config, "mpc_robust").batteries.values())
+    assert _request_shortfall([10.0, 0.0, 0.0], 0.0, batteries) == [10.0, 0.0, 0.0]
+    assert _request_shortfall([70.0, -20.0, 0.0], 30.0, batteries) == [75.0, 5.0, 0.0]
+    assert _request_shortfall([75.0, 125.0, 40.0], 500.0, batteries) == [
+        75.0,
+        125.0,
+        50.0,
+    ]
