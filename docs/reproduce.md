@@ -67,4 +67,4 @@ uv run python -m app.scripts.make_figures --results results/main --out paper/gen
 cd paper && tectonic main.tex
 ```
 
-`make_figures` also writes `paper/generated/scenario_means.csv`, the per-scenario means behind the tables and figures.
+`make_figures` also writes two files behind the tables and figures: `paper/generated/scenario_means.csv` (mean over episodes for every controller, attack and budget) and `paper/generated/family_summary.csv` (mean and spread over the training seeds of each controller family, clean and under its costliest noise, bias, learned and overall attack).

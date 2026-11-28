@@ -36,6 +36,22 @@ STYLE = {
 }
 SCRIPTED = ["noise", "bias_optimistic", "bias_pessimistic"]
 DAYS = 30
+METRICS = [
+    "operating_cost_per_day",
+    "total_cost_per_day",
+    "unserved_kwh",
+    "avoidable_unserved_kwh",
+    "loss_of_load_hours",
+    "mean_soc",
+]
+# Attack classes behind each column of the summary and of the main table.
+COLUMNS = {
+    "clean": ["none"],
+    "noise": ["noise"],
+    "bias": ["bias"],
+    "learned": ["learned"],
+    "strongest": ["noise", "bias", "learned", "transfer"],
+}
 
 
 def family(controller: str) -> str:
@@ -82,16 +98,8 @@ def load(results: Path) -> pd.DataFrame:
 
 def scenario_means(df: pd.DataFrame) -> pd.DataFrame:
     """Mean over episodes for every controller instance, attack and budget."""
-    metrics = [
-        "operating_cost_per_day",
-        "total_cost_per_day",
-        "unserved_kwh",
-        "avoidable_unserved_kwh",
-        "loss_of_load_hours",
-        "mean_soc",
-    ]
     keys = ["family", "controller", "class", "attack", "epsilon"]
-    return df.groupby(keys, as_index=False)[metrics].mean()
+    return df.groupby(keys, as_index=False)[METRICS].mean()
 
 
 def strongest(means: pd.DataFrame, classes: list[str]) -> pd.DataFrame:
@@ -101,50 +109,61 @@ def strongest(means: pd.DataFrame, classes: list[str]) -> pd.DataFrame:
     return pool.loc[idx]
 
 
-def family_stats(rows: pd.DataFrame, metric: str) -> pd.DataFrame:
-    """Mean and spread over controller instances (training seeds) of a family."""
-    grouped = rows.groupby(["family", "epsilon"])[metric]
-    return grouped.agg(mean="mean", low="min", high="max", n="count").reset_index()
+def family_summary(means: pd.DataFrame) -> pd.DataFrame:
+    """
+    One row per family, budget and column of ``COLUMNS``. Every controller
+    instance of the family enters with its costliest attack of that column;
+    each metric gets the mean, sample standard deviation, minimum and maximum
+    over the instances (training seeds), and ``n`` counts them.
+    """
+    parts = []
+    for column, classes in COLUMNS.items():
+        picked = strongest(means, classes)
+        grouped = picked.groupby(["family", "epsilon"])
+        stats = grouped[METRICS].agg(["mean", "std", "min", "max"])
+        stats.columns = [f"{metric}_{stat}" for metric, stat in stats.columns]
+        stats.insert(0, "n", grouped.size())
+        parts.append(stats.reset_index().assign(column=column))
+    summary = pd.concat(parts, ignore_index=True)
+    lead = ["family", "column", "epsilon", "n"]
+    return summary[lead + [c for c in summary.columns if c not in lead]]
 
 
 # --- Table
 
 
-def _cell(rows: pd.DataFrame, fam: str, metric: str, digits: int) -> str:
-    values = rows[rows["family"] == fam][metric]
-    if values.empty:
+def _cell(row: pd.DataFrame, metric: str, digits: int) -> str:
+    if row.empty:
         return "--"
-    if len(values) == 1:
-        return f"{values.iloc[0]:.{digits}f}"
-    return f"{values.mean():.{digits}f} \\,{{\\scriptsize$\\pm${values.std(ddof=1):.{digits}f}}}"
+    mean, std = row[f"{metric}_mean"].iloc[0], row[f"{metric}_std"].iloc[0]
+    if np.isnan(std):
+        return f"{mean:.{digits}f}"
+    return f"{mean:.{digits}f} \\,{{\\scriptsize$\\pm${std:.{digits}f}}}"
 
 
-def write_table(means: pd.DataFrame, epsilon: float, out: Path) -> None:
-    at = means[np.isclose(means["epsilon"], epsilon) | (means["class"] == "none")]
-    columns = {
-        "Clean": at[at["class"] == "none"],
-        "Noise": at[at["class"] == "noise"],
-        "Bias": strongest(at, ["bias"]),
-        "Learned": strongest(at, ["learned"]),
-        "Strongest": strongest(at, ["noise", "bias", "learned", "transfer"]),
-    }
+def write_table(summary: pd.DataFrame, epsilon: float, out: Path) -> None:
+    here = np.isclose(summary["epsilon"], epsilon) | (summary["column"] == "clean")
+    at = summary[here]
     lines = [
-        "\\begin{tabular}{l" + "rr" * len(columns) + "}",
+        "\\begin{tabular}{l" + "rr" * len(COLUMNS) + "}",
         "\\toprule",
         " & "
-        + " & ".join(f"\\multicolumn{{2}}{{c}}{{{name}}}" for name in columns)
+        + " & ".join(
+            f"\\multicolumn{{2}}{{c}}{{{name.capitalize()}}}" for name in COLUMNS
+        )
         + " \\\\",
         "".join(
-            f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(columns))
+            f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(COLUMNS))
         ),
-        "Controller" + " & Cost & ENS" * len(columns) + " \\\\",
+        "Controller" + " & Cost & ENS" * len(COLUMNS) + " \\\\",
         "\\midrule",
     ]
     for fam in FAMILIES:
         cells = []
-        for rows in columns.values():
-            cells.append(_cell(rows, fam, "operating_cost_per_day", 1))
-            cells.append(_cell(rows, fam, "unserved_kwh", 1))
+        for column in COLUMNS:
+            row = at[(at["family"] == fam) & (at["column"] == column)]
+            cells.append(_cell(row, "operating_cost_per_day", 1))
+            cells.append(_cell(row, "unserved_kwh", 1))
         lines.append(f"{LABELS[fam]} & " + " & ".join(cells) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     (out / "table_main.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -161,29 +180,24 @@ def _style_axes(ax) -> None:
     ax.set_axisbelow(True)
 
 
-def plot_budget(means: pd.DataFrame, out: Path) -> None:
+def plot_budget(summary: pd.DataFrame, out: Path) -> None:
     """Energy not served and operating cost under the strongest attack found, against the budget."""
-    clean = means[means["class"] == "none"].assign(epsilon=0.0)
-    worst = strongest(
-        means[means["class"] != "none"], ["noise", "bias", "learned", "transfer"]
-    )
-    rows = pd.concat([clean, worst])
+    rows = summary[summary["column"].isin(["clean", "strongest"])]
 
-    fig, axes = plt.subplots(2, 1, figsize=(3.45, 3.9), sharex=True)
+    fig, axes = plt.subplots(2, 1, figsize=(3.45, 3.3), sharex=True)
     panels = [
         ("unserved_kwh", "Energy not served\n(kWh per 30 days)"),
         ("operating_cost_per_day", "Operating cost\n(\\$ per day)"),
     ]
     for ax, (metric, ylabel) in zip(axes, panels, strict=True):
-        stats = family_stats(rows, metric)
         for fam in FAMILIES:
-            s = stats[stats["family"] == fam].sort_values("epsilon")
+            s = rows[rows["family"] == fam].sort_values("epsilon")
             if s.empty:
                 continue
             x = 100 * s["epsilon"]
             ax.plot(
                 x,
-                s["mean"],
+                s[f"{metric}_mean"],
                 linewidth=1.6,
                 markersize=4.5,
                 label=LABELS[fam],
@@ -192,8 +206,8 @@ def plot_budget(means: pd.DataFrame, out: Path) -> None:
             if (s["n"] > 1).any():
                 ax.fill_between(
                     x,
-                    s["low"],
-                    s["high"],
+                    s[f"{metric}_min"],
+                    s[f"{metric}_max"],
                     color=STYLE[fam]["color"],
                     alpha=0.12,
                     linewidth=0,
@@ -246,7 +260,7 @@ def plot_transfer(means: pd.DataFrame, epsilon: float, out: Path) -> None:
         "bias_pessimistic": "Bias, pessimistic",
         **{f: f"Learned vs {LABELS[f]}" for f in FAMILIES},
     }
-    fig, ax = plt.subplots(figsize=(3.45, 2.5))
+    fig, ax = plt.subplots(figsize=(3.45, 2.3))
     values = grid.to_numpy(dtype=float)
     image = ax.imshow(np.log10(1 + values), cmap="Blues", aspect="auto", vmin=0)
     limit = image.get_clim()[1]
@@ -290,8 +304,10 @@ def main() -> None:
 
     means = scenario_means(load(args.results))
     means.to_csv(args.out / "scenario_means.csv", index=False)
-    write_table(means, args.epsilon, args.out)
-    plot_budget(means, args.out)
+    summary = family_summary(means)
+    summary.to_csv(args.out / "family_summary.csv", index=False)
+    write_table(summary, args.epsilon, args.out)
+    plot_budget(summary, args.out)
     plot_transfer(means, args.epsilon, args.out)
     print(f"Wrote tables and figures to {args.out}")
 

@@ -2,9 +2,11 @@ import pandas as pd
 import pytest
 
 from app.scripts.make_figures import (
+    METRICS,
     attack_class,
     attack_target,
     family,
+    family_summary,
     scenario_means,
     strongest,
 )
@@ -103,3 +105,39 @@ def test_strongest_picks_the_costliest_attack_per_controller_and_budget():
         0.1: "bias_optimistic",
         0.2: "models/atk_mpc_s0",
     }
+
+
+def test_family_summary_averages_instances_under_their_own_costliest_attack():
+    def row(controller, attack, total, unserved):
+        return {
+            "controller": controller,
+            "attack": attack,
+            "epsilon": 0.0 if attack == "none" else 0.1,
+            "total": total,
+            "unserved_kwh": unserved,
+        }
+
+    episodes = pd.DataFrame(
+        [
+            row("models/rl_s0", "none", 1.0, 0.0),
+            row("models/rl_s1", "none", 3.0, 2.0),
+            row("models/rl_s0", "noise", 5.0, 4.0),
+            row("models/rl_s0", "models/atk_rl_s0", 9.0, 10.0),
+            row("models/rl_s1", "noise", 8.0, 20.0),
+            row("models/rl_s1", "models/atk_rl_s1", 6.0, 7.0),
+        ]
+    )
+    episodes["family"] = episodes["controller"].map(family)
+    episodes["class"] = episodes.apply(attack_class, axis=1)
+    for metric in METRICS:
+        if metric != "unserved_kwh":
+            episodes[metric] = episodes["total"]
+
+    summary = family_summary(scenario_means(episodes)).set_index(["column", "epsilon"])
+    assert summary.loc[("clean", 0.0), "unserved_kwh_mean"] == 1.0
+    assert summary.loc[("learned", 0.1), "unserved_kwh_mean"] == 8.5
+    strongest_row = summary.loc[("strongest", 0.1)]
+    assert strongest_row["n"] == 2
+    assert strongest_row["unserved_kwh_mean"] == 15.0
+    assert strongest_row["unserved_kwh_min"] == 10.0
+    assert strongest_row["unserved_kwh_max"] == 20.0
