@@ -1,0 +1,12 @@
+\section{Attackers}
+\label{sec:attackers}
+
+All attackers act through~\eqref{eq:attack} with the same budget and differ only in how they choose the direction $a_t$.
+
+\textbf{Noise.} Every $a_{t,i}$ is drawn independently and uniformly from $[-1,1]$ at every hour. This is the random baseline that a learned or optimised attack has to beat~\cite{wang2020adversarial,brodamilian2024bifurcation}.
+
+\textbf{Constant bias.} The \emph{optimistic} attack sets every reading to its bound in the direction that makes the microgrid look better supplied than it is: load and price low, available generation, wind speed and SoC high, cloud cover low. The \emph{pessimistic} attack uses the opposite signs. Both need no knowledge of the controller.
+
+\textbf{Learned attacker.} For a fixed controller, choosing the falsification is itself a Markov decision process whose reward is the negative of the controller's reward, so an attacker can be trained with RL and needs only black-box rollouts of its victim~\cite{zhang2021robust,gleave2020adversarial}. We train one SAC attacker against each frozen controller. It observes the true readings, outputs the direction $a_t$, and receives the victim's hourly cost $C_t$ as its reward. Because the victim is treated as part of the environment, the same procedure applies unchanged to the neural policies and to the LP-based planners, for which no policy gradient exists. Network and training settings are those of the RL controller.
+
+A learned attacker gives a lower bound on the damage that is possible within the budget, not the true worst case~\cite{zhang2021robust,gleave2020adversarial}, and its strength can vary strongly between training runs~\cite{sun2022strongest}. We therefore train several attackers per controller and report, for every controller, the strongest attack among the scripted and the learned ones. Following~\cite{gleave2020adversarial,sun2022strongest}, each hardened controller is attacked by attackers trained from scratch against that hardened controller, not by those it saw during training.

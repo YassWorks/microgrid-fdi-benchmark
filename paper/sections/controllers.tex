@@ -1,0 +1,32 @@
+\section{Controllers}
+\label{sec:controllers}
+
+We compare two controller families, each in a plain and a hardened version. All four receive the same observation, act on the same setpoints (one power value per battery) and are judged on the same cost.
+
+\subsection{Model Predictive Control (MPC)}
+
+The optimization-based controller follows the standard receding-horizon scheme for microgrids~\cite{parisio2014model}: every hour it solves a linear program (LP) over the next $H=24$ hours, applies the decision for the first hour and discards the rest. Forecasts $\hat L_k$, $\hat P_k$ and $\hat\pi_k$ of load, available generation and price for $k=0,\dots,H-1$ are built from the current observation only: the first step is the reading itself, and later steps let the deviation implied by the reading decay towards the daily profile at the known rate $\rho^k$. As in~\cite{parisio2014model}, the plan treats these forecasts as correct (certainty equivalence). The LP is
+\begin{align}
+\min\ & \sum_{k=0}^{H-1}\Big[\hat\pi_k (g^+_k-g^-_k) + \phi\,(g^+_k+g^-_k) \nonumber\\[-2pt]
+& \quad + \omega\textstyle\sum_j (c_{j,k}+d_{j,k}) + \nu\,u_k\Big] - \lambda\textstyle\sum_j e_{j,H} \label{eq:lp}\\
+\text{s.t.}\ & \textstyle\sum_j (d_{j,k}-c_{j,k}) + g^+_k - g^-_k + u_k - w_k = \hat L_k-\hat P_k , \nonumber\\
+& e_{j,k+1} = e_{j,k} + \eta\,c_{j,k} - d_{j,k}/\eta , \quad e_{j,0}=s_j E_j , \nonumber
+\end{align}
+with bounds on charge $c_{j,k}$, discharge $d_{j,k}$, import $g^+_k$, export $g^-_k$, curtailment $w_k\le\hat P_k$ and stored energy $e_{j,k}$. The terminal value $\lambda=0.16\,\$/\mathrm{kWh}$ prices the energy left in the batteries at the end of the horizon. The planner keeps a numerical margin of $0.05\kw$ below the import limit. The LP has 336 variables and at most 120 constraints and is solved with the open-source solver HiGHS~\cite{huangfu2018parallelizing}.
+
+\subsection{Robust MPC}
+
+The hardened planner keeps~\eqref{eq:lp} and adds a worst-case requirement in the spirit of robust linear optimization with a box uncertainty set~\cite{bertsimas2004price}. It assumes that every reading may be off by a relative error of up to $\eps_r$ in the direction that hurts supply: load higher, generation lower and stored energy lower than reported. For every hour of the horizon the battery plan must then keep the import within its limit,
+\begin{equation}
+\textstyle\sum_j (d_{j,k}-c_{j,k}) + z_k \;\ge\; \frac{\hat L_k}{1-\eps_r} - \frac{\hat P_k}{1+\eps_r} - \overline{G} ,
+\label{eq:robust}
+\end{equation}
+where the slack $z_k\ge0$ is priced at $\nu$, and the initial energy is set to $e_{j,0}=s_jE_j/(1+\eps_r)$. We use $\eps_r=0.1$. Since the battery setpoints of the first hour are the only decision that is applied, \eqref{eq:robust} at $k=0$ ensures that no load is shed in the current hour for any falsification within the budget $\eps\le\eps_r$, as long as the batteries can physically deliver the plan. The later hours make the plan hold enough energy to repeat this. As is typical for box uncertainty, this protection has a price in nominal cost~\cite{bertsimas2004price}, which we measure.
+
+\subsection{Reinforcement Learning (RL)}
+
+The learning-based controller is a Soft Actor-Critic (SAC) agent~\cite{haarnoja2018soft} trained with Stable-Baselines3~\cite{raffin2021stable} in a Gymnasium environment~\cite{towers2024gymnasium}. Its input is the observation vector and its output is one value in $[-1,1]$ per battery, scaled to the charge or discharge limit. The reward is $-C_t$. It receives no forecast and no model: it has to learn the daily patterns, the persistence of the disturbances and the import limit from interaction. Actor and critics are multilayer perceptrons with two hidden layers of 256 units; observations and rewards are normalised with running statistics. Training uses one-week episodes with a random initial SoC, and the policy acts deterministically at test time, for clean and attacked runs alike.
+
+\subsection{Adversarially Trained RL}
+
+The hardened policy continues the training of the plain policy under attack, following the idea of alternating training with a learned adversary~\cite{pinto2017robust,zhang2021robust}. First, an attacker is trained against the frozen plain policy (Section~\ref{sec:attackers}). Training of the policy then resumes with its replay buffer in an environment where each episode draws one attacker at random from a pool (the learned attacker, uniform noise, and the two constant-bias attacks of Section~\ref{sec:attackers}, all with $\eps=0.1$), or no attacker with probability $0.2$. The policy sees only the falsified observation, while the reward is computed from the true plant. Keeping clean episodes and several attackers in the pool is meant to limit two known failure modes: overfitting to a single fixed adversary~\cite{pinto2017robust} and losing clean performance~\cite{brodamilian2024bifurcation}.
