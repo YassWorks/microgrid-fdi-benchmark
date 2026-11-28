@@ -21,7 +21,7 @@ The hardened planner keeps~\eqref{eq:lp} and adds a worst-case requirement in th
 \textstyle\sum_j (d_{j,k}-c_{j,k}) + z_k \;\ge\; \frac{\hat L_k}{1-\eps_r} - \frac{\hat P_k}{1+\eps_r} - \overline{G} ,
 \label{eq:robust}
 \end{equation}
-where the slack $z_k\ge0$ is priced at $\nu$, and the initial energy is set to $e_{j,0}=s_jE_j/(1+\eps_r)$. We use $\eps_r=0.1$. Since the battery setpoints of the first hour are the only decision that is applied, \eqref{eq:robust} at $k=0$ ensures that no load is shed in the current hour for any falsification within the budget $\eps\le\eps_r$, as long as the batteries can physically deliver the plan. The later hours make the plan hold enough energy to repeat this. As is typical for box uncertainty, this protection has a price in nominal cost~\cite{bertsimas2004price}, which we measure.
+where the slack $z_k\ge0$ is priced at $\nu$, and the initial energy is set to $e_{j,0}=s_jE_j/(1+\eps_r)$. If the requirement cannot be met in the current hour ($z_0>0$), the shortfall $z_0$ is added to the battery requests up to their power limits: a battery delivers whatever it physically holds, so energy that a falsified SoC reading hides is still used. We use $\eps_r=0.1$. Since the battery setpoints of the first hour are the only decision that is applied, \eqref{eq:robust} at $k=0$ ensures that no load is shed in the current hour for any falsification within the budget $\eps\le\eps_r$, as long as the batteries can physically deliver the plan. The later hours make the plan hold enough energy to repeat this. As is typical for box uncertainty, this protection has a price in nominal cost~\cite{bertsimas2004price}, which we measure.
 
 \subsection{Reinforcement Learning (RL)}
 

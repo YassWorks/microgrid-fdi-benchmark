@@ -191,11 +191,18 @@ def plot_budget(means: pd.DataFrame, out: Path) -> None:
     axes[1].set_xlabel(
         "Attack budget $\\varepsilon$ (% of each reading)", fontsize=7.5, color=INK
     )
-    axes[0].legend(
-        fontsize=7, frameon=False, ncol=2, loc="upper left", handlelength=2.6
+    fig.legend(
+        *axes[0].get_legend_handles_labels(),
+        fontsize=7,
+        frameon=False,
+        ncol=4,
+        loc="upper center",
+        handlelength=2.4,
+        columnspacing=1.0,
     )
-    fig.tight_layout(pad=0.4)
+    fig.tight_layout(pad=0.4, rect=(0, 0, 1, 0.94))
     fig.savefig(out / "fig_budget.pdf")
+    fig.savefig(out / "fig_budget.png", dpi=200)
     plt.close(fig)
 
 
@@ -246,6 +253,7 @@ def plot_transfer(means: pd.DataFrame, epsilon: float, out: Path) -> None:
     ax.tick_params(which="minor", length=0)
     fig.tight_layout(pad=0.4)
     fig.savefig(out / "fig_transfer.pdf")
+    fig.savefig(out / "fig_transfer.png", dpi=200)
     plt.close(fig)
 
 
