@@ -5,8 +5,10 @@ from app.src.evaluation.benchmark import (
     EPISODE_FIELDS,
     evaluate_scenario,
     run_benchmark,
+    run_episode,
     save_results,
 )
+from app.src.factory import build_env
 
 NOISE = {"name": "noise", "spec": {"type": "noise", "epsilon": 0.1}}
 CLEAN = {"name": "none", "spec": None}
@@ -20,6 +22,25 @@ def test_scenario_gives_one_complete_row_per_seed(config):
         assert row["hours"] == config["episode_horizon"]
         assert row["epsilon"] == 0.1
         assert row["total_cost"] >= row["operating_cost"]
+
+
+def test_unserved_energy_from_charging_at_the_limit_is_avoidable(config):
+    class ChargeHard:
+        def reset(self):
+            pass
+
+        def decide(self, obs):
+            return {
+                name: {"p_set": -spec["config"]["max_charge_kw"]}
+                for name, spec in config["components"].items()
+                if spec["type"] == "battery"
+            }
+
+    config["episode_horizon"] = 2
+    totals = run_episode(build_env(config), ChargeHard(), seed=0)
+    assert totals["unserved_kwh"] > 0
+    assert totals["avoidable_unserved_kwh"] == totals["unserved_kwh"]
+    assert 0.2 <= totals["mean_soc"] <= 1.0
 
 
 def test_attacked_scenarios_repeat_exactly(config):

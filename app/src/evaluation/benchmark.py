@@ -19,6 +19,7 @@ EPISODE_FIELDS = [
     "hours",
     "operating_cost",
     "unserved_kwh",
+    "avoidable_unserved_kwh",
     "loss_of_load_hours",
     "total_cost",
     "energy_cost",
@@ -29,24 +30,55 @@ EPISODE_FIELDS = [
     "curtailed_kwh",
     "spilled_kwh",
     "battery_throughput_kwh",
+    "mean_soc",
 ]
 
 # Unserved energy below this many kWh in an hour is rounding, not a loss-of-load hour.
 LOSS_OF_LOAD_THRESHOLD_KWH = 1e-3
 
 
+def _spare_discharge_kw(batteries: list, results: dict) -> float:
+    """Extra power the batteries could have delivered this hour, given their charge before the step."""
+    spare = 0.0
+    for battery, soc in batteries:
+        deliverable = min(
+            battery.max_discharge_kw,
+            max(0.0, soc - battery.min_discharge_soc)
+            * battery.capacity_kwh
+            * battery.efficiency,
+        )
+        spare += max(0.0, deliverable - results[battery.name]["power"])
+    return spare
+
+
 def run_episode(env, ems, seed: int) -> dict:
-    """Run one episode and return its totals."""
+    """
+    Run one episode and return its totals.
+
+    ``avoidable_unserved_kwh`` is the part of the unserved energy that the
+    batteries could have covered in the same hour with other setpoints.
+    ``mean_soc`` is the capacity-weighted state of charge averaged over hours.
+    """
     obs, _ = env.reset(seed=seed)
     ems.reset()
 
+    storage = [c for c in env.system.components.values() if c.type == "storage"]
+    capacity = sum(c.capacity_kwh for c in storage)
     totals = dict.fromkeys(EPISODE_FIELDS[4:], 0.0)
     truncated = False
     while not truncated:
+        batteries = [(c, c.soc) for c in storage]
+        totals["mean_soc"] += (
+            sum(c.capacity_kwh * soc for c, soc in batteries) / capacity
+        )
         obs, _, _, truncated, info = env.step(ems.decide(obs))
         totals["hours"] += 1
         totals["operating_cost"] += info["operating_cost"]
         totals["unserved_kwh"] += info["unserved_kwh"]
+        totals["avoidable_unserved_kwh"] += min(
+            info["unserved_kwh"],
+            _spare_discharge_kw(batteries, info["component_results"]),
+        )
         totals["loss_of_load_hours"] += (
             info["unserved_kwh"] > LOSS_OF_LOAD_THRESHOLD_KWH
         )
@@ -59,6 +91,7 @@ def run_episode(env, ems, seed: int) -> dict:
         totals["curtailed_kwh"] += info["curtailed_kwh"]
         totals["spilled_kwh"] += info["spilled_kwh"]
         totals["battery_throughput_kwh"] += info["battery_throughput_kwh"]
+    totals["mean_soc"] /= totals["hours"]
     return totals
 
 
