@@ -1,0 +1,269 @@
+"""
+Build the paper's tables, figures and number macros from saved benchmark results.
+
+    python -m app.scripts.make_figures --results results/main --out paper/generated
+
+Naming conventions read from `episodes.csv`:
+- controllers: `mpc`, `mpc_robust`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
+- attacks: `none`, `noise`, `bias_optimistic`, `bias_pessimistic`,
+  `models/atk_<controller>[_e<budget in %>]_s<seed>`
+"""
+
+import argparse
+import re
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+FAMILIES = ["mpc", "mpc_robust", "rl", "rl_adv"]
+LABELS = {
+    "mpc": "MPC",
+    "mpc_robust": "Robust MPC",
+    "rl": "SAC",
+    "rl_adv": "Adv. SAC",
+}
+BLUE, ORANGE, INK, MUTED = "#257de0", "#f47230", "#191919", "#666666"
+STYLE = {
+    "mpc": {"color": BLUE, "linestyle": "-", "marker": "o", "mfc": BLUE},
+    "mpc_robust": {"color": BLUE, "linestyle": "--", "marker": "o", "mfc": "white"},
+    "rl": {"color": ORANGE, "linestyle": "-", "marker": "s", "mfc": ORANGE},
+    "rl_adv": {"color": ORANGE, "linestyle": "--", "marker": "s", "mfc": "white"},
+}
+SCRIPTED = ["noise", "bias_optimistic", "bias_pessimistic"]
+DAYS = 30
+
+
+def family(controller: str) -> str:
+    name = Path(controller).name
+    return re.sub(r"_s\d+$", "", name)
+
+
+def attack_target(attack: str) -> str | None:
+    """Family a learned attacker was trained against, or None for scripted attacks."""
+    match = re.match(r"atk_(.+?)(_e\d+)?_s\d+$", Path(attack).name)
+    return match.group(1) if match else None
+
+
+def attack_class(row) -> str:
+    if row["attack"] in ("none", "noise"):
+        return row["attack"]
+    if row["attack"].startswith("bias"):
+        return "bias"
+    return "learned" if attack_target(row["attack"]) == row["family"] else "transfer"
+
+
+def load(results: Path) -> pd.DataFrame:
+    df = pd.read_csv(results / "episodes.csv")
+    df["family"] = df["controller"].map(family)
+    df["class"] = df.apply(attack_class, axis=1)
+    df["operating_cost_per_day"] = df["operating_cost"] / DAYS
+    df["total_cost_per_day"] = df["total_cost"] / DAYS
+    return df
+
+
+def scenario_means(df: pd.DataFrame) -> pd.DataFrame:
+    """Mean over episodes for every controller instance, attack and budget."""
+    metrics = [
+        "operating_cost_per_day",
+        "total_cost_per_day",
+        "unserved_kwh",
+        "avoidable_unserved_kwh",
+        "loss_of_load_hours",
+        "mean_soc",
+    ]
+    keys = ["family", "controller", "class", "attack", "epsilon"]
+    return df.groupby(keys, as_index=False)[metrics].mean()
+
+
+def strongest(means: pd.DataFrame, classes: list[str]) -> pd.DataFrame:
+    """Per controller instance and budget, the attack with the highest mean total cost among ``classes``."""
+    pool = means[means["class"].isin(classes)]
+    idx = pool.groupby(["controller", "epsilon"])["total_cost_per_day"].idxmax()
+    return pool.loc[idx]
+
+
+def family_stats(rows: pd.DataFrame, metric: str) -> pd.DataFrame:
+    """Mean and spread over controller instances (training seeds) of a family."""
+    grouped = rows.groupby(["family", "epsilon"])[metric]
+    return grouped.agg(mean="mean", low="min", high="max", n="count").reset_index()
+
+
+# --- Table
+
+
+def _cell(rows: pd.DataFrame, fam: str, metric: str, digits: int) -> str:
+    values = rows[rows["family"] == fam][metric]
+    if values.empty:
+        return "--"
+    if len(values) == 1:
+        return f"{values.iloc[0]:.{digits}f}"
+    return f"{values.mean():.{digits}f} \\,{{\\scriptsize$\\pm${values.std(ddof=0):.{digits}f}}}"
+
+
+def write_table(means: pd.DataFrame, epsilon: float, out: Path) -> None:
+    at = means[np.isclose(means["epsilon"], epsilon) | (means["class"] == "none")]
+    columns = {
+        "Clean": at[at["class"] == "none"],
+        "Noise": at[at["class"] == "noise"],
+        "Bias": strongest(at, ["bias"]),
+        "Learned": strongest(at, ["learned"]),
+        "Strongest": strongest(at, ["noise", "bias", "learned", "transfer"]),
+    }
+    lines = [
+        "\\begin{tabular}{l" + "rr" * len(columns) + "}",
+        "\\toprule",
+        " & "
+        + " & ".join(f"\\multicolumn{{2}}{{c}}{{{name}}}" for name in columns)
+        + " \\\\",
+        "".join(
+            f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(columns))
+        ),
+        "Controller" + " & Cost & ENS" * len(columns) + " \\\\",
+        "\\midrule",
+    ]
+    for fam in FAMILIES:
+        cells = []
+        for rows in columns.values():
+            cells.append(_cell(rows, fam, "operating_cost_per_day", 1))
+            cells.append(_cell(rows, fam, "unserved_kwh", 1))
+        lines.append(f"{LABELS[fam]} & " + " & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    (out / "table_main.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+# --- Figures
+
+
+def _style_axes(ax) -> None:
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines[["left", "bottom"]].set_color(MUTED)
+    ax.tick_params(colors=MUTED, labelsize=7)
+    ax.grid(axis="y", color="#e6e6e6", linewidth=0.6)
+    ax.set_axisbelow(True)
+
+
+def plot_budget(means: pd.DataFrame, out: Path) -> None:
+    """Energy not served and operating cost under the strongest attack found, against the budget."""
+    clean = means[means["class"] == "none"].assign(epsilon=0.0)
+    worst = strongest(
+        means[means["class"] != "none"], ["noise", "bias", "learned", "transfer"]
+    )
+    rows = pd.concat([clean, worst])
+
+    fig, axes = plt.subplots(2, 1, figsize=(3.45, 3.9), sharex=True)
+    panels = [
+        ("unserved_kwh", "Energy not served\n(kWh per 30 days)"),
+        ("operating_cost_per_day", "Operating cost\n(\\$ per day)"),
+    ]
+    for ax, (metric, ylabel) in zip(axes, panels, strict=True):
+        stats = family_stats(rows, metric)
+        for fam in FAMILIES:
+            s = stats[stats["family"] == fam].sort_values("epsilon")
+            if s.empty:
+                continue
+            x = 100 * s["epsilon"]
+            ax.plot(
+                x,
+                s["mean"],
+                linewidth=1.6,
+                markersize=4.5,
+                label=LABELS[fam],
+                **STYLE[fam],
+            )
+            if (s["n"] > 1).any():
+                ax.fill_between(
+                    x,
+                    s["low"],
+                    s["high"],
+                    color=STYLE[fam]["color"],
+                    alpha=0.12,
+                    linewidth=0,
+                )
+        ax.set_ylabel(ylabel, fontsize=7.5, color=INK)
+        _style_axes(ax)
+    axes[0].set_yscale("symlog", linthresh=1.0)
+    axes[0].set_ylim(bottom=0)
+    axes[1].set_xlabel(
+        "Attack budget $\\varepsilon$ (% of each reading)", fontsize=7.5, color=INK
+    )
+    axes[0].legend(
+        fontsize=7, frameon=False, ncol=2, loc="upper left", handlelength=2.6
+    )
+    fig.tight_layout(pad=0.4)
+    fig.savefig(out / "fig_budget.pdf")
+    plt.close(fig)
+
+
+def plot_transfer(means: pd.DataFrame, epsilon: float, out: Path) -> None:
+    """Energy not served for every attack source (rows) against every controller family (columns)."""
+    at = means[np.isclose(means["epsilon"], epsilon)].copy()
+    at["source"] = at["attack"].map(lambda a: attack_target(a) or a)
+    sources = [s for s in [*SCRIPTED, *FAMILIES] if s in set(at["source"])]
+    per_instance = at.groupby(["source", "family", "controller"])["unserved_kwh"].max()
+    grid = per_instance.groupby(["source", "family"]).mean().unstack("family")
+    grid = grid.reindex(
+        index=sources, columns=[f for f in FAMILIES if f in grid.columns]
+    )
+
+    row_labels = {
+        "noise": "Noise",
+        "bias_optimistic": "Bias, optimistic",
+        "bias_pessimistic": "Bias, pessimistic",
+        **{f: f"Learned vs {LABELS[f]}" for f in FAMILIES},
+    }
+    fig, ax = plt.subplots(figsize=(3.45, 2.5))
+    values = grid.to_numpy(dtype=float)
+    image = ax.imshow(np.log10(1 + values), cmap="Blues", aspect="auto", vmin=0)
+    limit = image.get_clim()[1]
+    for i in range(values.shape[0]):
+        for j in range(values.shape[1]):
+            dark = np.log10(1 + values[i, j]) > 0.6 * limit
+            ax.text(
+                j,
+                i,
+                f"{values[i, j]:.0f}",
+                ha="center",
+                va="center",
+                fontsize=7,
+                color="white" if dark else INK,
+            )
+    ax.set_xticks(range(values.shape[1]), [LABELS[f] for f in grid.columns], fontsize=7)
+    ax.set_yticks(
+        range(values.shape[0]), [row_labels[s] for s in grid.index], fontsize=7
+    )
+    ax.tick_params(length=0, colors=INK)
+    ax.xaxis.tick_top()
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.set_xticks(np.arange(values.shape[1] + 1) - 0.5, minor=True)
+    ax.set_yticks(np.arange(values.shape[0] + 1) - 0.5, minor=True)
+    ax.grid(which="minor", color="white", linewidth=2)
+    ax.tick_params(which="minor", length=0)
+    fig.tight_layout(pad=0.4)
+    fig.savefig(out / "fig_transfer.pdf")
+    plt.close(fig)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    parser.add_argument("--results", type=Path, default=Path("results/main"))
+    parser.add_argument("--out", type=Path, default=Path("paper/generated"))
+    parser.add_argument("--epsilon", type=float, default=0.1, help="Reference budget.")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    means = scenario_means(load(args.results))
+    means.to_csv(args.out / "scenario_means.csv", index=False)
+    write_table(means, args.epsilon, args.out)
+    plot_budget(means, args.out)
+    plot_transfer(means, args.epsilon, args.out)
+    print(f"Wrote tables and figures to {args.out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this benchmark, please cite it as below."
+title: "Optimization versus Reinforcement Learning for Microgrid Energy Management under Learned False Data Injection: A Matched Benchmark"
+type: software
+authors:
+  - family-names: Kallel
+    given-names: Mohamed Yassine
+    affiliation: "National Institute of Applied Science and Technology (INSAT), University of Carthage"
+  - family-names: Abid
+    given-names: Aymen
+    affiliation: "National Institute of Applied Science and Technology (INSAT), University of Carthage"
+repository-code: "https://github.com/YassWorks/Microgrid-RL-Research"
+license: MIT
+date-released: "2026-11-28"
