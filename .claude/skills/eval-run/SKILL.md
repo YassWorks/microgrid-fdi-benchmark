@@ -1,56 +1,52 @@
 ---
 name: eval-run
-description: Run the RL vs OR (deterministic LP) evaluation, clean and attacked, and save a provenance record so every resulting number can be cited and reproduced. Use whenever the user wants results, numbers, a comparison table, survival rates, rewards, plots data, "re-run the evaluation", "get fresh numbers for the paper", "how does RL compare to OR now", or after any change to the env, reward, solver, attacker or models when numbers need refreshing. Prefer this over calling the evaluation script ad hoc.
-argument-hint: "[episodes or explicit seeds]"
+description: Run the controller-vs-attack benchmark (MPC and RL controllers, clean and under scripted or learned sensor attacks) and save per-episode results with a provenance record, so every resulting number can be cited and reproduced. Use whenever the user wants results, numbers, a comparison table, unserved energy, costs, plot data, "re-run the evaluation", "get fresh numbers for the paper", "how does RL compare to MPC now", or after any change to the env, costs, MPC, attackers or models when numbers need refreshing. Prefer this over calling the evaluation script ad hoc.
+argument-hint: "[controllers, attacks, epsilons or episodes]"
 ---
 
 # eval-run
 
-Produce the 2x2 results (RL / OR x clean / attacked) in a form the paper can cite. The script does the evaluation. This skill adds the parts that make a number trustworthy: a pre-flight check, a fixed seed list, and a provenance record next to the output.
+Produce benchmark results in a form the paper can cite. `app/scripts/evaluate.py` runs every controller under every attack on the same seeds and writes one row per episode plus a provenance file. This skill adds a pre-flight check and a reporting format.
 
 ## 1. Pre-flight
 
 Check, then say in one line each what you found:
 
-- Live config: `app/src/config/components.yml`. Note the EMS model, the attacker model, `max_delta` and `k_history`. Every model and `_vecnormalize.pkl` path it names must exist.
-- Git state: `git status --short`. Uncommitted changes in `app/` mean the results describe code that is not in any commit. That is allowed for exploration, never for a paper number. Say which it is.
+- Models: every controller and attacker path passed on the command line has both `<path>.zip` and `<path>_vecnormalize.pkl`.
+- Git state: `git status --short`. Uncommitted changes in `app/` or `config.yml` mean the results describe code that is in no commit. That is allowed for exploration, never for a paper number. Say which it is.
 
 ## 2. Run
 
-From the repo root (about 10 s for 2 seeds, a few minutes for 30):
+From the repo root:
 
 ```
-uv run python -m app.scripts.evaluate_attack_robustness --seeds <seeds> --output-dir reports/attack_robustness
+uv run python -m app.scripts.evaluate --out results/<run> \
+    --controllers mpc mpc_robust models/rl_s0 models/rl_adv_s0 \
+    --attacks noise bias_optimistic bias_pessimistic models/atk_mpc_s0 \
+    --epsilons 0.05 0.1 0.2 --episodes 30 --workers 8
 ```
 
-- Seeds: paper numbers use the same explicit list every time, `--seeds $(seq 0 29)` (30 seeds), so runs compare one-to-one. For a quick direction check use 3 to 5 seeds, and label the result "smoke run".
-- Attacked scenarios vary slightly between reruns with the same seeds (`RLAttacker` samples its action and nothing seeds torch). Cite the saved file, never a re-run from memory.
-- The script runs all four scenarios with the same seeds and prints the tables. Outputs: `<run>.json`, `<run>_episodes.csv`, `<run>_aggregates.csv`.
-- Evaluation is inference only, so the CPU env from `uv run` is enough.
+- Controllers: names under `controllers` in `config.yml`, or saved SAC controller paths without extension.
+- Attacks: `noise`, `bias_optimistic`, `bias_pessimistic`, or saved SAC attacker paths. The clean scenario always runs.
+- Seeds: paper numbers use the default test seeds (1000 to 1029). Training never sees a fixed seed list, so these are held out. For a quick direction check use `--episodes 3` and label the result "smoke run".
+- Every scenario is deterministic given its seed, including attacked ones. The same seed gives every controller the same weather, load and price, so compare per seed (paired).
+- Rough speed on a laptop core: MPC about 500 to 900 hours per second, RL about 2500. One scenario is `episodes * 720` hours.
 
-## 3. Record provenance
+Outputs in `results/<run>/`: `episodes.csv` (one row per controller, attack, epsilon and seed) and `provenance.json` (command, git commit and dirty files, full config, sha256 of every model file, package versions).
 
-Right after the run, with the exact command you used:
-
-```
-uv run python .claude/skills/eval-run/scripts/provenance.py reports/attack_robustness/<run>.json --command "<exact command>"
-```
-
-This writes `<run>.provenance.json`: git commit and dirty files, config content and hash, sha256 of each model file, hashes of the source files that shape results, settings, torch build (CPU or CUDA) and package versions.
-
-## 4. Report
+## 3. Report
 
 Keep it short:
 
-- First line: run name, seed count, smoke run or paper run.
-- A table with one row per scenario, built from the printed scenario table plus the CSVs: survival (k/n episodes with an empty `termination_reason` in `<run>_episodes.csv`), `mean_steps` from `<run>_aggregates.csv`, mean reward ± std, mean blackout kWh, final balance.
-- Paths of the 4 output files.
+- First line: run name, episode count, smoke run or paper run, commit.
+- One table, one row per controller and attack: mean operating cost in $ per day, mean unserved energy in kWh per episode, mean loss-of-load hours, n.
+- Path of the results folder.
 
 ## Rules
 
 - Never edit a results file by hand, and never mix rows from runs with different provenance in one table.
-- Report n next to every mean. Write survival as k/n, not only as a percent.
-- Ignore the script's "Synthesis" lines. They are fixed heuristics over the table, not findings.
-- The "Mean reward" column averages per-step means of episodes with very different lengths. Do not compare it across controllers whose survival differs; compare survivors with survivors, or report total reward with steps.
-- Results are evidence, not conclusions. Do not explain a difference ("OR fails because...") here. That needs a measurement; see the `claim-audit` skill.
-- Ask before committing anything under `reports/`.
+- Report n next to every mean.
+- `operating_cost` excludes the value-of-lost-load charge; `total_cost` includes it. Say which one a number is.
+- A learned attacker was trained against one controller. Against any other controller it is a transfer attack: label it that way.
+- Results are evidence, not conclusions. Do not explain a difference here. That needs a measurement; see the `claim-audit` skill.
+- Ask before committing anything under `results/`.

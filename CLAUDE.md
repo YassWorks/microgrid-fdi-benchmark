@@ -1,18 +1,20 @@
-# PPP: adversarial resilience of microgrid EMS (RL vs OR)
+# Microgrid FDI benchmark: RL vs MPC
 
-Research code for one question: when an RL attacker spoofs sensor readings (false data injection), does an RL energy manager (SAC) hold up better than an OR one (myopic Gurobi LP)? The simulator is final. The current work is the paper, so correct numbers matter more than new features.
+Research code for one question: when a learned attacker falsifies the sensor readings of a microgrid energy management system, how do an optimization-based controller (rolling-horizon MPC) and an RL controller (SAC) compare, plain and hardened?
 
 ## Commands
 
 - Tests: `uv run pytest -q`. Run the whole suite.
 - Lint and format: `uv run ruff check app` and `uv run ruff format app`.
+- Training: `uv run python -m app.scripts.train --help`. CPU only; one thread per process, so run several in parallel.
 - Evaluation: use the `eval-run` skill.
-- Training needs a CUDA torch build. `uv sync` installs the CPU build, and training silently falls back to CPU.
+- Paper tables and figures: `uv run python -m app.scripts.make_figures`.
 
 ## Rules
 
-- `app/src/config/components.yml` is the single source of truth for the live EMS, attacker and model files.
-- A saved model fits exactly one observation and action layout. Changing a component, an `observation_spec` or a history length breaks the saved models: retrain and point `components.yml` at the new files.
-- Every number in the paper or report comes from a saved `eval-run` result, never from memory or an old draft. Run `claim-audit` on a section before it is final.
+- `config.yml` is the single source of truth for the microgrid, its costs and the named controllers.
+- A saved model fits exactly one observation and action layout. Changing a component or an `observation_spec` breaks the saved models: retrain.
+- The MPC mirrors the plant's balance, limits and costs by hand. A change to `MicrogridSystem.step`, the battery or a component model needs the matching change in `app/src/ems/mpc.py` or the component's `forecast`.
+- Every number in the paper comes from a saved `results/<run>/episodes.csv` with its `provenance.json`, never from memory. Run `claim-audit` on a section before it is final.
 - Conventional Commits, no space before the colon (`feat: ...`). Keep PRs small. When behavior changes, update the matching `docs/` page in the same change.
 - CI runs lint, a format check and tests on every PR and on push to `main`.
