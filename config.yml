@@ -102,6 +102,13 @@ controllers:
   mpc_robust:
     type: mpc
     robust_epsilon: 0.1
+  # Robust MPC designed for a smaller and a larger budget (sensitivity study).
+  mpc_robust_05:
+    type: mpc
+    robust_epsilon: 0.05
+  mpc_robust_20:
+    type: mpc
+    robust_epsilon: 0.2
 
 # Controller and attacker used by the live renderer (`python -m app.main`).
 live:
