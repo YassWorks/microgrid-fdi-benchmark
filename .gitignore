@@ -1,18 +1,25 @@
-.env
+# Python
 .venv/
-.wvenv/
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
-*.vscode
+*.py[cod]
 .ruff_cache/
-.github/instructions/
 .pytest_cache/
+
+# Local settings and tools
+.env
+.vscode/
 .cache/
-Plan.txt
-tensorboard
-STATE.md
-logs.txt
+.playwright-mcp/
 .claude/*
 !.claude/skills/
+
+# Results: only the run behind the paper is tracked
+results/*
+!results/main/
+
+# LaTeX build files
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out

@@ -56,9 +56,33 @@ done
 
 ## 3. Evaluation
 
-REPRODUCE_EVAL_PLACEHOLDER
+The four paper controllers face every scripted attack and every learned attacker at every budget:
 
-Each scenario runs 30 episodes of 720 hours on test seeds 1000 to 1029. The output folder holds `episodes.csv` and `provenance.json` (command, commit, config, model hashes, package versions).
+```bash
+uv run python -m app.scripts.evaluate --out results/main --episodes 30 --workers 12 \
+    --controllers mpc mpc_robust models/rl_s{0,1,2} models/rl_adv_s{0,1,2} \
+    --attacks noise bias_optimistic bias_pessimistic \
+        models/atk_{mpc,mpc_robust,rl,rl_adv}_s{0,1,2} \
+        models/atk_{mpc,mpc_robust,rl,rl_adv}_e{05,20}_s0 \
+        models/atk_rl_pre_s{0,1,2} \
+    --epsilons 0.05 0.1 0.2
+```
+
+The robust MPC variants built for a 5% and a 20% budget (`mpc_robust_05`, `mpc_robust_20`) are added to the same folder. They face the scripted attacks and the attackers trained against `mpc_robust`:
+
+```bash
+uv run python -m app.scripts.evaluate --out results/main --append --episodes 30 --workers 12 \
+    --controllers mpc_robust_05 mpc_robust_20 \
+    --attacks noise bias_optimistic bias_pessimistic \
+        models/atk_mpc_robust_s{0,1,2} models/atk_mpc_robust_e{05,20}_s0 \
+    --epsilons 0.05 0.1 0.2
+```
+
+- Each scenario runs 30 episodes of 720 hours on test seeds 1000 to 1029.
+- The output folder holds `episodes.csv` and `provenance.json` (command, commit, config, model hashes, package versions).
+- `--append` keeps the scenarios already saved and runs only the missing ones. The saved `results/main` was built this way in several parts while the last attackers were still training; `provenance.json` lists every part under `earlier_runs`.
+- A scenario is deterministic given its seed, so a run in one part or in several gives the same rows.
+- The full run takes about 8 CPU core hours. Set `OMP_NUM_THREADS=1` so that the workers do not compete for threads.
 
 ## 4. Tables, figures and PDF
 
