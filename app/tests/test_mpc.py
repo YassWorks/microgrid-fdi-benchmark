@@ -92,15 +92,19 @@ def test_robust_mpc_uses_energy_that_the_readings_hide(config):
     for mode in ("optimistic", "pessimistic"):
         env = build_env(config, attacker=BiasAttacker(0.1, mode))
         env.reset(seed=0)
+        env.time = 14
         components = env.system.components
         for name, soc in (("battery_1", 0.2), ("battery_2", 0.6), ("battery_3", 0.2)):
             components[name].soc = soc
-        components["weather"].cloud_mean = 1.0
-        components["weather"].wind_mean = 0.0
-        components["weather"]._cloud.x = components["weather"]._wind.x = 0.0
-        env.time = 14
-        env.system.advance(env._context())
+        weather = components["weather"]
+        weather.cloud_mean, weather.wind_mean = 1.0, 0.0
+        weather._cloud.x = weather._wind.x = 0.0
+        for comp in components.values():
+            if comp.type == "load":
+                comp.deviation.x = 0.05
+                comp._update(env._context())
+
         obs = env._observe()
         _, _, _, _, info = env.step(build_ems(config, "mpc_robust").decide(obs))
-        assert info["load_demand"] > 100
+        assert info["load_demand"] > 140
         assert info["unserved_kwh"] == 0.0

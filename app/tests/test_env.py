@@ -71,23 +71,49 @@ def test_surplus_beyond_export_limit_is_curtailed(config):
 def test_observation_shows_the_hour_that_is_dispatched_next(config):
     env = build_env(config)
     obs, _ = env.reset(seed=2)
-    for _ in range(10):
+    for _ in range(30):
+        hour = env.time % 24
+        components = env.system.components
         seen_load = sum(
-            float(obs[name]["power"][0])
-            for name, comp in env.system.components.items()
-            if comp.type == "load"
+            float(obs[n]["power"][0]) for n, c in components.items() if c.type == "load"
         )
+        seen_generation = sum(
+            float(obs[n]["available_power"][0])
+            for n, c in components.items()
+            if c.type == "generation"
+        )
+        seen_price = float(obs["price"]["price"][0])
+        assert float(obs["hour_sin"][0]) == pytest.approx(
+            np.sin(2 * np.pi * hour / 24), abs=1e-6
+        )
+
         obs, _, _, _, info = env.step(_action(env))
         assert info["load_demand"] == pytest.approx(seen_load, rel=1e-5)
+        assert info["generation"] + info["curtailed_kwh"] == pytest.approx(
+            seen_generation, rel=1e-5, abs=1e-5
+        )
+        assert info["price"] == pytest.approx(seen_price, rel=1e-5)
 
 
-def test_same_seed_gives_same_weather_whatever_the_controller_does(config):
-    def loads(battery_kw):
-        env = build_env(config)
+def test_same_seed_gives_same_conditions_whatever_controller_and_attacker_do(config):
+    def conditions(battery_kw, attacker=None):
+        env = build_env(config, attacker=attacker)
         env.reset(seed=7)
-        return [env.step(_action(env, battery_kw))[4]["load_demand"] for _ in range(48)]
+        trace = []
+        for _ in range(48):
+            _, _, _, _, info = env.step(_action(env, battery_kw))
+            trace.append(
+                (
+                    info["load_demand"],
+                    info["price"],
+                    info["generation"] + info["curtailed_kwh"],
+                )
+            )
+        return trace
 
-    assert loads(0.0) == loads(60.0)
+    reference = conditions(0.0)
+    assert conditions(-20.0) == reference
+    assert conditions(0.0, attacker=BiasAttacker(0.1)) == reference
 
 
 def test_episode_only_ends_by_truncation(config):

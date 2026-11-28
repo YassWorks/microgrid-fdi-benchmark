@@ -62,6 +62,12 @@ def test_train_save_load_roundtrip(config, tmp_path, monkeypatch):
     seen = attacked_env.codec.flatten(attacked_env._observe())
     assert np.all(np.abs(seen[idx] - true[idx]) <= 0.1 * np.abs(true[idx]) + 1e-6)
 
+    # The training view applies the same policy output to the same readings.
+    attack_env = AttackEnv(build_env(config), ems, epsilon=0.1)
+    attack_env.reset(seed=0)
+    attack_env._puppet.next_direction = attacker.direction(true)
+    np.testing.assert_allclose(attack_env._puppet.perturb(true), seen, rtol=1e-6)
+
     hardened = tmp_path / "rl_adv"
     train.train_controller(
         config, hardened, timesteps=40, seed=0, attacker=attacker, init=controller

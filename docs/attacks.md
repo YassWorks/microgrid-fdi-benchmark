@@ -8,7 +8,7 @@ Every sensor reading `r` becomes `r * (1 + epsilon * a)` with `a` in [-1, 1], th
 
 - `epsilon` is the budget: the largest relative error on any single reading. 0.1 means every reading can be off by up to 10%.
 - The attacker sees the true readings.
-- All 17 sensor readings can be falsified: load, available generation, cloud cover, wind speed, price and battery state of charge.
+- All 15 sensor readings can be falsified: load, available generation, cloud cover, wind speed, price and battery state of charge.
 
 With an attacker, `MicrogridEnv` returns the falsified observation. `env.true_observation` and `info["true_observation"]` hold the real readings as a flat vector.
 

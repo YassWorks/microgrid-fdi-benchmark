@@ -19,7 +19,7 @@ Demand, weather and price are persistent stochastic processes, so that the curre
 
 \subsection{Observation, Cost and Metrics}
 
-Before acting at hour $t$ the controller receives the observation $o_t$: the hour of day, the demand of each load, the available power of each generator, cloud cover, wind speed, the grid price and the SoC of each battery, all for the hour about to be dispatched (17 sensor readings and a clock). The hourly cost in dollars is
+Before acting at hour $t$ the controller receives the observation $o_t$: the hour of day, the demand of each load, the available power of each generator, cloud cover, wind speed, the grid price and the SoC of each battery, all for the hour about to be dispatched (15 sensor readings and a clock). The hourly cost in dollars is
 \begin{equation}
 C_t = \pi_t g_t + \phi\,|g_t| + \omega \textstyle\sum_j |b_{j,t}| + \nu\, u_t ,
 \label{eq:cost}
