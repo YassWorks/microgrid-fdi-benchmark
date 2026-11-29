@@ -138,6 +138,17 @@ def family_summary(means: pd.DataFrame) -> pd.DataFrame:
 
 # --- Table
 
+# Energy not served (kWh) from which a table cell is shaded, with the LaTeX colour.
+ENS_SHADES = [(100.0, "enshigh"), (10.0, "ensmid")]
+
+
+def _shade(ens: float) -> str:
+    """LaTeX cell colour command for an energy-not-served value, empty below the first level."""
+    for level, colour in ENS_SHADES:
+        if ens >= level:
+            return f"\\cellcolor{{{colour}}}"
+    return ""
+
 
 def _cell(row: pd.DataFrame, metric: str, digits: int) -> str:
     if row.empty:
@@ -170,7 +181,10 @@ def write_table(summary: pd.DataFrame, epsilon: float, out: Path) -> None:
         for column in COLUMNS:
             row = at[(at["family"] == fam) & (at["column"] == column)]
             cells.append(_cell(row, "operating_cost_per_day", 1))
-            cells.append(_cell(row, "unserved_kwh", 1))
+            ens = _cell(row, "unserved_kwh", 1)
+            if not row.empty:
+                ens = _shade(row["unserved_kwh_mean"].iloc[0]) + ens
+            cells.append(ens)
         lines.append(f"{LABELS[fam]} & " + " & ".join(cells) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     (out / "table_main.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -206,7 +220,9 @@ def write_design_table(rows: pd.DataFrame, out: Path) -> None:
     ]
     for design, group in rows.groupby("design_budget"):
         clean = group[group["epsilon"] == 0]["operating_cost_per_day"].iloc[0]
-        ens = " & ".join(f"{value:.1f}" for value in group["unserved_kwh"])
+        ens = " & ".join(
+            f"{_shade(value)}{value:.1f}" for value in group["unserved_kwh"]
+        )
         label = "0 (MPC)" if design == 0 else f"{design:g}"
         lines.append(f"{label} & {clean:.1f} & {ens} \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
@@ -243,7 +259,7 @@ def write_seed_table(rows: pd.DataFrame, out: Path) -> None:
     ]
     for seed, group in rows.groupby("seed"):
         cells = [
-            f"{value:.0f}"
+            f"{_shade(value)}{value:.0f}"
             for fam in families
             for value in group[group["family"] == fam]["unserved_kwh"]
         ]
