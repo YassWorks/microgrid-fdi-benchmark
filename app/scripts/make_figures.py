@@ -213,6 +213,45 @@ def write_design_table(rows: pd.DataFrame, out: Path) -> None:
     (out / "table_design.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def seed_rows(means: pd.DataFrame) -> pd.DataFrame:
+    """Energy not served of every SAC policy, clean and under its costliest attack at each budget."""
+    rows = means[means["family"].isin(["rl", "rl_adv"])]
+    idx = rows.groupby(["controller", "epsilon"])["total_cost_per_day"].idxmax()
+    picked = rows.loc[idx].copy()
+    picked["seed"] = picked["controller"].map(training_seed)
+    return picked.sort_values(["seed", "family", "epsilon"])
+
+
+def write_seed_table(rows: pd.DataFrame, out: Path) -> None:
+    budgets = sorted(rows["epsilon"].unique())
+    families = ["rl", "rl_adv"]
+    head = " & ".join("0" if b == 0 else f"{b:g}" for b in budgets)
+    lines = [
+        "\\begin{tabular}{l" + "r" * (len(families) * len(budgets)) + "}",
+        "\\toprule",
+        " & "
+        + " & ".join(
+            f"\\multicolumn{{{len(budgets)}}}{{c}}{{{LABELS[f]}}}" for f in families
+        )
+        + " \\\\",
+        "".join(
+            f"\\cmidrule(lr){{{2 + i * len(budgets)}-{1 + (i + 1) * len(budgets)}}}"
+            for i in range(len(families))
+        ),
+        f"Seed & {head} & {head} \\\\",
+        "\\midrule",
+    ]
+    for seed, group in rows.groupby("seed"):
+        cells = [
+            f"{value:.0f}"
+            for fam in families
+            for value in group[group["family"] == fam]["unserved_kwh"]
+        ]
+        lines.append(f"{seed} & " + " & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    (out / "table_seeds.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 # --- Figures
 
 
@@ -356,6 +395,10 @@ def main() -> None:
     if designs["controller"].nunique() == len(ROBUST_DESIGNS):
         designs.to_csv(args.out / "design_budget.csv", index=False)
         write_design_table(designs, args.out)
+    seeds = seed_rows(means)
+    if not seeds.empty:
+        seeds.to_csv(args.out / "sac_seeds.csv", index=False)
+        write_seed_table(seeds, args.out)
     plot_transfer(means, args.epsilon, args.out)
     print(f"Wrote tables and figures to {args.out}")
 
