@@ -9,7 +9,7 @@ Match the diff against these rows. A tripped wire means: run the deep check. Re-
 | `config.yml` `components:` added, removed or renamed | Every saved model fits one observation and action layout. `ObsCodec` orders readings by sorted name, so a rename can keep the vector size and still move inputs to other slots | Compare `ObsCodec(...).paths` before and after. Any change means every model in `models/` must be retrained |
 | `config.yml` `costs:` or `grid:` | The env charges these; the MPC minimises the same values through `build_ems`; RL models and attackers were trained on the old ones | Saved models are stale until retrained. Do MPC and RL still optimise the same cost? |
 | `config.yml` `controllers:` | Names used by training and evaluation commands and recorded in results | Every saved results folder that names the controller still means the same thing |
-| New or changed file in `models/` | Binary and unreviewable | Both `.zip` and `_vecnormalize.pkl` present and from the same training run. `_replay.pkl` files must stay ignored |
+| New or changed file in `models/` | Models are ignored by git and published as a release asset, so a diff never shows them | Both `.zip` and `_vecnormalize.pkl` present and from the same training run. Hashes match `models_sha256` in the `provenance.json` of the results that cite them |
 
 ## Simulator
 

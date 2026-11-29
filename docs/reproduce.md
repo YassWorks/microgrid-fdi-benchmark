@@ -2,7 +2,7 @@
 
 Every number, table and figure in the paper comes from `results/main/episodes.csv`. This page lists the commands that produce the models, that file, and the PDF. Run everything from the repo root.
 
-The trained models and the results are in the repo, so you can start at step 3 (evaluation) or step 4 (figures).
+The results are in the repo and the trained models are a release asset, so you can start at step 3 (evaluation) or step 4 (figures).
 
 ## 0. Setup
 
@@ -10,6 +10,20 @@ The trained models and the results are in the repo, so you can start at step 3 (
 uv sync
 uv run pytest -q
 ```
+
+## Trained models
+
+Model files are not tracked by git. The 6 SAC controllers and 27 attackers behind the paper are in `models.zip`, attached to release [v1.0.0](https://github.com/YassWorks/Microgrid-RL-Research/releases/tag/v1.0.0). Download it and unpack it at the repo root, which fills `models/`:
+
+```bash
+gh release download v1.0.0 --repo YassWorks/Microgrid-RL-Research --pattern models.zip
+uv run python -m zipfile -e models.zip .
+```
+
+- Each model is two files: `<name>.zip` (the SAC networks) and `<name>_vecnormalize.pkl` (the observation statistics).
+- `results/main/provenance.json` lists the SHA-256 hash of every model file under `models_sha256`.
+- Skip the download if you train the models yourself (steps 1 and 2). Retraining is seeded but is not guaranteed to give identical files on another machine, so use the released files to reproduce the saved results exactly.
+- The three starting checkpoints `rl_pre_s*` are not in the archive. They are only needed to train the two SAC controllers, and step 1 creates them.
 
 Training runs on one CPU thread per process. Start the runs of one step in parallel, one process each. On a 2023 laptop one SAC step takes about 35 ms, so 100000 steps take about one hour.
 
@@ -41,7 +55,7 @@ uv run python -m app.scripts.train attacker --victim models/rl_adv_s$S --out mod
 
 Both SAC controllers have seen 250000 steps, so the hardened one is not simply the better-trained one.
 
-`--init` needs the replay buffer that training writes next to a model (`<path>_replay.pkl`, about 48 MB). Replay buffers are not in the repo, so the two continuation steps need a starting policy trained locally.
+`--init` needs the replay buffer that training writes next to a model (`<path>_replay.pkl`, about 48 MB). Replay buffers are not published, so the two continuation steps need a starting policy trained locally.
 
 ## 2. Attackers at other budgets
 

@@ -1,1 +1,3 @@
-*_replay.pkl
+# Trained models stay out of git. The ones behind the paper are a release asset, see docs/reproduce.md.
+*
+!.gitignore

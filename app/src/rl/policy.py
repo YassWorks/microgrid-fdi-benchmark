@@ -19,7 +19,10 @@ class SavedPolicy:
         stats_file = path.with_name(path.name + "_vecnormalize.pkl")
         for file in (model_file, stats_file):
             if not file.exists():
-                raise FileNotFoundError(f"Missing policy file: {file}")
+                raise FileNotFoundError(
+                    f"Missing policy file: {file}. Trained models are not in git: "
+                    "download the release asset (docs/reproduce.md) or train the model."
+                )
 
         self.model = SAC.load(str(model_file), device="cpu")
         with open(stats_file, "rb") as f:

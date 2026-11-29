@@ -52,7 +52,12 @@ uv run python -m app.main
 
 ## Reproduce the paper
 
-[docs/reproduce.md](docs/reproduce.md) lists every command: training the controllers and attackers, the evaluation run, and building the tables, figures and PDF. The trained models used in the paper are in [models/](models/) and the per-episode results are in [results/main/](results/main/), so the evaluation and the figures can be rebuilt without training.
+[docs/reproduce.md](docs/reproduce.md) lists every command: training the controllers and attackers, the evaluation run, and building the tables, figures and PDF. The per-episode results are in [results/main/](results/main/). The trained models used in the paper are not in git: they are the `models.zip` asset of release [v1.0.0](https://github.com/YassWorks/Microgrid-RL-Research/releases/tag/v1.0.0), unpacked into `models/`. With both, the evaluation and the figures can be rebuilt without training.
+
+```bash
+gh release download v1.0.0 --repo YassWorks/Microgrid-RL-Research --pattern models.zip
+uv run python -m zipfile -e models.zip .
+```
 
 ## How it works
 
@@ -76,7 +81,7 @@ app/src/rl/              SAC training for controllers and attackers
 app/src/evaluation/      Benchmark runner, per-episode results, provenance
 app/scripts/             train, evaluate, make_figures, shedding_hours, attack_profile
 app/tests/               Test suite
-models/                  Trained controllers and attackers
+models/                  Trained controllers and attackers (not in git, see the v1.0.0 release)
 results/                 Saved benchmark results
 paper/                   LaTeX source of the paper
 docs/                    Documentation
