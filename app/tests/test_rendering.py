@@ -399,3 +399,11 @@ def test_renderer_rgb_array_mode(mock_components):
 def test_renderer_close_idempotent(mock_components):
     renderer = MicrogridRenderer(mock_components, render_mode="rgb_array")
     renderer.close()
+
+
+def test_live_screenshot_saves_a_frame(config, tmp_path):
+    from app.scripts.live_screenshot import save_frame
+
+    out = tmp_path / "frame.png"
+    save_frame(config, "mpc", hour=2, seed=0, out=out)
+    assert pygame.image.load(str(out)).get_size() == (1500, 900)
