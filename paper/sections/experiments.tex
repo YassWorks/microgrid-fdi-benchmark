@@ -1,6 +1,32 @@
 \section{Experimental Protocol}
 \label{sec:experiments}
 
-\textbf{Training.} SAC controllers are trained with three random seeds. For each seed, a policy is first trained for $150{,}000$ hourly steps without attack. The plain controller continues this policy for another $100{,}000$ clean steps. The adversarially trained controller continues the same policy for $100{,}000$ steps under the attacker pool of Section~\ref{sec:controllers}, whose learned member was trained against the shared starting policy. Both controllers have therefore seen the same number of steps, so a difference between them is not an effect of longer training. Apart from these pool attackers, each learned attacker is trained for $100{,}000$ steps against one frozen, final controller with budget $\eps=0.1$: three attacker seeds against each of the two planners, and one attacker against each of the six SAC policies. For the budget sweep, further attackers are trained at $\eps=0.2$ against each planner and each of the six SAC policies, and at $\eps=0.05$ against each planner and the first seed of each SAC family. Every attacker is evaluated at all three budgets, whatever budget it was trained with. All SAC runs use a learning rate of $3\times10^{-4}$, batch size 256, discount 0.99, a replay buffer of $300{,}000$ steps, one gradient step per environment step and automatic entropy tuning. No controller or attacker parameter is tuned on the test seeds.
+\textbf{Training of the controllers.} SAC controllers are trained with three random seeds. For each seed, a policy is first trained for $150{,}000$ hourly steps without attack. The plain controller continues this policy for another $100{,}000$ clean steps. The adversarially trained controller continues the same policy for $100{,}000$ steps under the attacker pool of Section~\ref{sec:controllers}, whose learned member was trained against the shared starting policy. Both controllers have therefore seen the same number of steps, so a difference between them is not an effect of longer training.
 
-\textbf{Evaluation.} Each of the eight controllers (two planners and six SAC policies) is run for 30 episodes of 720 hours (30 days), each starting with half-full batteries, on a fixed set of test seeds, without attack and under every attacker at every budget. The seed fixes weather, load and price, which do not depend on the controller or the attacker, so all scenarios face the same 30 months and differences can be read per seed. For a controller and a budget, the \emph{strongest attack} is the attacker with the highest mean total cost~\eqref{eq:cost} among all attackers evaluated on that controller: the scripted ones, those trained against it, and those trained against other controllers (transfer attacks). For the SAC families we report the mean over the three training seeds and the spread between them. Two further robust MPC designs (Section~\ref{sec:results}) face the scripted attacks and the attackers trained against the robust MPC.
+\textbf{Training of the attackers.} Table~\ref{tab:attackers} lists the learned attackers. Apart from the pool attackers, each one is trained for $100{,}000$ steps against one frozen, final controller. At the reference budget $\eps=0.1$ there are three attacker seeds against each of the two planners, and one attacker against each of the six SAC policies. For the budget sweep, further attackers are trained at $\eps=0.2$ against each planner and each of the six SAC policies, and at $\eps=0.05$ against each planner and the first seed of each SAC family. Every attacker is evaluated at all three budgets, whatever budget it was trained with.
+
+\begin{table}[t]
+\centering
+\caption{Learned attackers by victim and training budget (27 in total). Against a planner, the three attackers at $\eps=0.1$ differ in their seed. Against a SAC family there is one attacker per policy, and the one at $\eps=0.05$ targets the first seed.}
+\label{tab:attackers}
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+ & \multicolumn{3}{c}{Training budget $\eps$} \\
+\cmidrule(lr){2-4}
+Victim & 0.05 & 0.1 & 0.2 \\
+\midrule
+MPC & 1 & 3 & 1 \\
+Robust MPC & 1 & 3 & 1 \\
+SAC (three policies) & 1 & 3 & 3 \\
+Adv. SAC (three policies) & 1 & 3 & 3 \\
+SAC starting policies (pool attackers) & 0 & 3 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Settings.} All SAC runs use a learning rate of $3\times10^{-4}$, batch size 256, discount 0.99, a replay buffer of $300{,}000$ steps, one gradient step per environment step and automatic entropy tuning. No controller or attacker parameter is tuned on the test seeds.
+
+\textbf{Evaluation.} Each of the eight controllers (two planners and six SAC policies) is run for 30 episodes of 720 hours (30 days), each starting with half-full batteries, on a fixed set of test seeds, without attack and under every attacker at every budget. The seed fixes weather, load and price, which do not depend on the controller or the attacker, so all scenarios face the same 30 months and differences can be read per seed.
+
+For a controller and a budget, the \emph{strongest attack} is the attacker with the highest mean total cost~\eqref{eq:cost} among all attackers evaluated on that controller: the scripted ones, those trained against it, and those trained against other controllers (transfer attacks). For the SAC families we report the mean over the three training seeds and the spread between them. Two further robust MPC designs (Section~\ref{sec:results}) face the scripted attacks and the attackers trained against the robust MPC.

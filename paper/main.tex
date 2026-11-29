@@ -15,8 +15,22 @@
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{cite}
-\usepackage{xcolor}
-\usepackage[hidelinks]{hyperref}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{tcolorbox}
+\usepackage{etoolbox}
+\usepackage[colorlinks,allcolors=linkblue]{hyperref}
+
+% Controller colours of the figures, link colour, and shades of the shed-load cells.
+\definecolor{mpcblue}{HTML}{257DE0}
+\definecolor{sacorange}{HTML}{F47230}
+\definecolor{attackred}{HTML}{C0392B}
+\definecolor{linkblue}{HTML}{1A4F8B}
+\definecolor{ensmid}{HTML}{FBE6E2}
+\definecolor{enshigh}{HTML}{F2B3AB}
+
+\raggedbottom
 
 \newcommand{\eps}{\varepsilon}
 \newcommand{\kwh}{\,\mathrm{kWh}}
@@ -26,13 +40,23 @@
 
 \title{Optimization versus Reinforcement Learning for Microgrid Energy Management under Learned False Data Injection: A Matched Benchmark}
 
-\author{\IEEEauthorblockN{Mohamed Yassine Kallel and Aymen Abid}
-\IEEEauthorblockA{National Institute of Applied Science and Technology (INSAT)\\
-University of Carthage, Tunis, Tunisia}}
-
-\maketitle
+\author{\IEEEauthorblockN{Mohamed Yassine Kallel}
+\IEEEauthorblockA{National Institute of Applied Science\\
+and Technology (INSAT)\\
+University of Carthage, Tunis, Tunisia\\
+mohamedyassine.kallel@insat.ucar.tn}
+\and
+\IEEEauthorblockN{Aymen Abid}
+\IEEEauthorblockA{National Institute of Applied Science\\
+and Technology (INSAT)\\
+University of Carthage, Tunis, Tunisia\\
+aymen.abid@insat.ucar.tn}}
 
 \input{sections/abstract}
+\maketitle
+\thispagestyle{plain}
+\pagestyle{plain}
+
 \input{sections/introduction}
 \input{sections/related}
 \input{sections/setup}

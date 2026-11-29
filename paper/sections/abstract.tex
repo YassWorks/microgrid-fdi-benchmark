@@ -1,7 +1,16 @@
-\begin{abstract}
+% Full-width abstract below the author block; read before \maketitle.
+\newcommand{\abstractblock}{%
+\begin{center}
+\begin{tcolorbox}[width=0.9\textwidth, colback=mpcblue!4, colframe=mpcblue!80!black, boxrule=0pt, leftrule=2.5pt, arc=0pt, left=10pt, right=10pt, top=7pt, bottom=7pt]
+{\centering\large\bfseries Abstract\par}
+\vspace{5pt}
+\small
 Microgrid energy management systems act on sensor readings that an attacker can falsify. Optimization-based and reinforcement learning (RL) controllers have each been attacked in separate studies, with different systems, attack budgets and metrics. We compare them under matched conditions: one simulated microgrid, one cost function, one observation and one relative error budget on every reading. A model predictive controller (MPC), a robust MPC, a Soft Actor-Critic (SAC) policy and an adversarially trained SAC policy face random noise, constant bias and SAC attackers trained against each of them. Without attack, MPC is cheaper than SAC by $22$ to $33\,\$$ per day in operating cost. With a 10\% budget it sheds up to $1242\kwh$ of load in 30 days, almost all of it while charging its batteries at the import limit on false readings; SAC sheds $74\kwh$ on average, mostly in the same way. A worst-case constraint removes this failure for $2.9\,\$$ per day up to its design budget and not beyond it. Adversarial training lowers the cost of SAC under the attacks it was trained with, but its protection against newly trained attackers is inconsistent across training seeds. Learned attackers decide the picture for SAC: at a 20\% budget they shed 2 to 15 times more load than the scripted attacks, depending on the policy. Code, models and results are public.
-\end{abstract}
-
-\begin{IEEEkeywords}
-Microgrid, energy management, false data injection, model predictive control, reinforcement learning, adversarial robustness.
-\end{IEEEkeywords}
+\par\vspace{5pt}
+\noindent\textbf{Index terms:} microgrid, energy management, false data injection, model predictive control, reinforcement learning, adversarial robustness.
+\end{tcolorbox}
+\end{center}
+\vspace{0.5\baselineskip}}
+\makeatletter
+\apptocmd{\@maketitle}{\abstractblock}{}{}
+\makeatother
