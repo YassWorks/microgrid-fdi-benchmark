@@ -22,11 +22,11 @@ Means over 30 test episodes of 30 days. SAC rows are the mean over three trainin
 
 ![Energy not served and operating cost against the attack budget](paper/generated/fig_budget.png)
 
-- Plain MPC is the cheapest controller and the most fragile. 97 to 98% of the energy it sheds under attack is shed while it charges its batteries up to the grid import limit, on readings that understate the load.
-- A worst-case constraint (robust MPC) removes this failure for $2.9 per day, up to the attack budget it is built for and not beyond.
-- SAC is costlier and far less fragile, but an attacker trained against a SAC policy breaks it in the same way.
-- Adversarial training protects SAC against the attacks it was trained with. Attackers trained afterwards against the hardened policies do comparable damage.
-- Scripted attacks alone understate the shed load of SAC four to six times. Learned attackers are needed to see it.
+- Plain MPC is the cheapest controller and the most fragile. Under noise, optimistic bias and its strongest learned attacker at a 10% budget, 97 to 98% of the energy it sheds is shed in hours in which it charges its batteries.
+- A worst-case constraint (robust MPC) removes this failure for $2.9 per day, up to the attack budget it is built for and not beyond. Inside that budget only the pessimistic bias leaves any shed load (2.8 kWh, most of it in one episode).
+- SAC is costlier and far less fragile, but attackers trained against a SAC policy at a 20% budget break it, mostly in the same way (70 to 95% of the shed energy while charging).
+- Adversarial training lowers the cost of SAC under the scripted attacks it was trained with. Against attackers trained afterwards its protection is inconsistent: much better for one training seed, equal or worse for the other two.
+- Scripted attacks alone understate the shed load of SAC. At a 20% budget the learned attackers shed 2 to 15 times more, depending on the policy.
 
 The paper is in [paper/main.pdf](paper/main.pdf). Every number comes from [results/main/episodes.csv](results/main/episodes.csv); [paper/generated/](paper/generated/) holds the tables, figures and summary files built from it.
 
