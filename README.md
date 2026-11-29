@@ -11,7 +11,26 @@ Authors: Mohamed Yassine Kallel and Aymen Abid (INSAT, University of Carthage).
 
 ## Results
 
-RESULTS_PLACEHOLDER
+Means over 30 test episodes of 30 days. SAC rows are the mean over three training seeds. "Strongest" is the costliest of all scripted and learned attacks evaluated on that controller. A negative cost is a profit.
+
+| Controller | Operating cost, no attack ($/day) | Shed load, no attack (kWh) | Shed load, strongest 5% attack (kWh) | Shed load, strongest 10% attack (kWh) | Shed load, strongest 20% attack (kWh) |
+|---|---|---|---|---|---|
+| MPC | -31.9 | 0.0 | 564 | 1242 | 3127 |
+| Robust MPC (built for 10%) | -29.0 | 0.0 | 0.4 | 2.8 | 1672 |
+| SAC | -5.5 | 6.2 | 11 | 74 | 739 |
+| Adversarially trained SAC | -6.9 | 5.0 | 8 | 39 | 467 |
+
+![Energy not served and operating cost against the attack budget](paper/generated/fig_budget.png)
+
+- Plain MPC is the cheapest controller and the most fragile. 97 to 98% of the energy it sheds under attack is shed while it charges its batteries up to the grid import limit, on readings that understate the load.
+- A worst-case constraint (robust MPC) removes this failure for $2.9 per day, up to the attack budget it is built for and not beyond.
+- SAC is costlier and far less fragile, but an attacker trained against a SAC policy breaks it in the same way.
+- Adversarial training protects SAC against the attacks it was trained with. Attackers trained afterwards against the hardened policies do comparable damage.
+- Scripted attacks alone understate the shed load of SAC four to six times. Learned attackers are needed to see it.
+
+The paper is in [paper/main.pdf](paper/main.pdf). Every number comes from [results/main/episodes.csv](results/main/episodes.csv); [paper/generated/](paper/generated/) holds the tables, figures and summary files built from it.
+
+Limits to keep in mind: one simulated single-bus microgrid, SAC trained for 250,000 steps on three seeds, and attackers that are not required to hide from a detector. A learned attacker shows damage that is possible, not the worst case.
 
 ## Quick start
 
@@ -55,7 +74,7 @@ app/src/ems/             Controllers: MPC (HiGHS) and RL
 app/src/attacks/         Attack model and attackers
 app/src/rl/              SAC training for controllers and attackers
 app/src/evaluation/      Benchmark runner, per-episode results, provenance
-app/scripts/             train, evaluate, make_figures
+app/scripts/             train, evaluate, make_figures, shedding_hours, attack_profile
 app/tests/               Test suite
 models/                  Trained controllers and attackers
 results/                 Saved benchmark results

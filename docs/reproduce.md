@@ -96,7 +96,10 @@ One more file supports the statements on how controllers shed load: what the bat
 uv run python -m app.scripts.shedding_hours --out results/main/shedding_hours.csv --pairs \
     mpc:noise mpc:bias_optimistic mpc:models/atk_mpc_e20_s0 \
     mpc_robust:bias_pessimistic \
-    models/rl_s0:bias_optimistic models/rl_s0:bias_pessimistic models/rl_s0:models/atk_rl_e20_s0
+    models/rl_s0:bias_optimistic models/rl_s0:bias_pessimistic \
+    models/rl_s0:models/atk_rl_e20_s0 models/rl_s1:models/atk_rl_e20_s1 models/rl_s2:models/atk_rl_e20_s2 \
+    models/rl_adv_s0:models/atk_rl_adv_e20_s0 models/rl_adv_s1:models/atk_rl_adv_e20_s1 \
+    models/rl_adv_s2:models/atk_rl_adv_e20_s2
 ```
 
 ## 4. Tables, figures and PDF

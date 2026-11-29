@@ -6,6 +6,7 @@
 \caption{Operating cost (\$ per day) and energy not served (ENS, kWh per 30-day episode) without attack and at $\eps=0.1$. Means over 30 test episodes; for the SAC families, mean $\pm$ standard deviation over three training seeds. Bias: the costlier of the two bias attacks. Learned: the costliest attacker trained against that controller. Strongest: the costliest of all attacks evaluated on it.}
 \label{tab:main}
 \footnotesize
+\setlength{\tabcolsep}{3.5pt}
 \input{generated/table_main}
 \end{table*}
 
@@ -16,17 +17,53 @@
 \label{fig:budget}
 \end{figure}
 
+\subsection{Without Attack}
+
+Table~\ref{tab:main} gives the main numbers. MPC earns $31.9\,\$$ per day (a negative cost) by storing cheap and surplus energy and selling it in the evening, and sheds $0.7\kwh$ in one of the 30 episodes. The robust MPC gives up $2.9\,\$$ per day of this, between $1.4$ and $3.9$ in every single episode, and sheds nothing. The SAC policies are $22$ to $33\,\$$ per day more expensive than MPC on average, and more expensive in every episode, and they shed $3.9$ to $8.5\kwh$ per episode without any attack. Adversarial training did not cost clean performance: the hardened policies are $21$ to $29\,\$$ per day above MPC and shed $2.1$ to $6.7\kwh$. That an RL policy trails a planner with a usable forecast agrees with~\cite{arroyo2022comparison,ruddick2024real,aittahar2024optimal}.
+
+\subsection{Under Attack at the Reference Budget}
+
+\textbf{Plain MPC breaks down.} At $\eps=0.1$, random noise already causes $90\kwh$ of shedding per episode, the optimistic bias $890\kwh$, and the five attackers trained against the planner $949$ to $1242\kwh$, spread over $79$ to $95$ of the 720 hours. Its operating cost hardly moves: the attack does not make it trade badly, it makes it shed load. All of this energy was avoidable, in the sense that the batteries could have covered the deficit in the same hour with other setpoints. The cause is specific: under noise, optimistic bias and the strongest learned attacker alike, 97 to 98\% of the shed energy falls in hours in which the planner is \emph{charging} its batteries. It fills them from the grid up to the import limit computed from the readings, and when the true net load is higher than reported, the difference is shed.
+
+\textbf{Robust MPC removes this failure.} It sheds nothing under noise, under the optimistic bias and under any of the 27 learned attackers, at budgets up to its design value. What it pays is operating cost, up to $12.9\,\$$ per day more than without attack. The only attack that leaves a trace is the pessimistic bias: $2.8\kwh$ per episode on average, from three of the 30 episodes. None of this was avoidable in the hour it occurred: it was shed while the batteries were empty, after readings that overstate the deficit had made the planner discharge earlier (mean SoC $0.53$ against $0.60$ without attack).
+
+\textbf{SAC bends, and one kind of attacker breaks it.} Under their costliest scripted attack the SAC policies shed $12$ to $24\kwh$ per episode, and the attackers trained against them with $\eps=0.1$ stay in the same range ($8$ to $27\kwh$). The attackers trained with $\eps=0.2$ are the costliest attacks also when they are evaluated at $\eps=0.1$: the three seeds then shed $160$, $49$ and $13\kwh$ (Table~\ref{tab:seeds}), $74\kwh$ on average, and their operating cost rises by $19\,\$$ per day. This is 17 times less shed energy than for plain MPC and 27 times more than for the robust MPC. When an attack succeeds, the failure is mostly the one seen for MPC: under their strongest attackers at $\eps=0.1$, the six plain and hardened SAC policies shed 70 to 95\% of the energy in hours in which they are charging.
+
+\textbf{Adversarial training helps against what it has seen.} Against the scripted attacks, which were part of its training pool, the hardened policy keeps its cost much lower ($0.6$ against $9.8\,\$$ per day under bias) with similar shedding. Against attackers trained from scratch against the hardened policies the picture is mixed: they shed $37$, $55$ and $24\kwh$, a smaller spread than for the plain policies but a higher value for two of the three seeds.
+
+\begin{table}[t]
+\centering
+\caption{Energy not served (kWh per episode) of each SAC policy without attack (0) and under its strongest attack at each budget.}
+\label{tab:seeds}
+\footnotesize
+\input{generated/table_seeds}
+\end{table}
+
+\subsection{Attack Budget}
+
+Fig.~\ref{fig:budget} shows the strongest attack found at each budget. At $\eps=0.05$ plain MPC already sheds $564\kwh$, while every other controller stays below $17\kwh$. At $\eps=0.2$ no controller is safe. Plain MPC sheds $3127\kwh$. The robust MPC, now outside its design budget, sheds $1672\kwh$ under an attacker that was trained against the plain planner. The SAC policies shed $210$ to $1707\kwh$ ($739\kwh$ on average) and the hardened ones $347$ to $597\kwh$ ($467\kwh$): adversarial training protects the first seed, whose plain policy was the most exposed, and leaves the other two worse off (Table~\ref{tab:seeds}). In total cost~\eqref{eq:cost} the order at $\eps=0.2$ is plain MPC ($1022\,\$$ per day), robust MPC ($543$), SAC ($290$) and adversarially trained SAC ($201$).
+
+The strength of the attacker decides what one concludes about SAC. With the scripted attacks alone, the plain SAC policies would be reported with $18\kwh$ at $\eps=0.1$ and $116\kwh$ at $\eps=0.2$, four and six times less than under the learned attackers. This is the effect that~\cite{zhang2020robust,sun2022strongest} warn about, here in an energy management task.
+
+\begin{table}[t]
+\centering
+\caption{Robust MPC designs: operating cost without attack (\$ per day) and energy not served (kWh per episode) under the costliest of the attacks that every design faced (scripted attacks and attackers trained against the design with $\eps_r=0.1$).}
+\label{tab:design}
+\footnotesize
+\input{generated/table_design}
+\end{table}
+
+\subsection{Design Budget of the Robust MPC}
+
+Table~\ref{tab:design} varies the budget $\eps_r$ that the robust MPC is built for. The price of protection grows faster than the budget: $1.4$, $2.9$ and $7.1\,\$$ per day for $\eps_r=0.05$, $0.1$ and $0.2$. Each design holds up to its own budget and fails beyond it, with $516\kwh$ at $\eps=0.1$ for the design with $\eps_r=0.05$ and $1347\kwh$ at $\eps=0.2$ for the design with $\eps_r=0.1$. The design with $\eps_r=0.2$ limits the shedding at $\eps=0.2$ to $55\kwh$, but it also sheds $2.0\kwh$ per episode without any attack: the constraint~\eqref{eq:robust} makes it discharge against deficits that do not occur, and the energy is missing later. None of its shed energy was avoidable in the hour it occurred. The variants with $\eps_r=0.05$ and $0.2$ did not face attackers trained against themselves, so their rows are lower bounds on the damage in a weaker sense than the others.
+
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{generated/fig_transfer.pdf}
-\caption{Energy not served (kWh per episode) at $\eps=0.1$ for every attack source (rows) against every controller (columns).}
+\caption{Energy not served (kWh per episode) at $\eps=0.1$ for every attack source (rows) against every controller (columns). A cell takes, per controller, the costliest attacker of that source.}
 \label{fig:transfer}
 \end{figure}
 
-\textbf{Without attack.} Table~\ref{tab:main} gives the main numbers. MPC earns $31.9\,\$$ per day (a negative cost) by storing cheap and surplus energy and selling it in the evening, and sheds $0.02\kwh$ per episode. The robust MPC gives up $2.9\,\$$ per day of this (between $1.4$ and $3.9$ in every one of the 30 episodes) and sheds nothing. The SAC policies are $22$ to $33\,\$$ per day more expensive than MPC, in every episode, and shed $3.9$ to $8.5\kwh$ per episode. TODO-ADV-CLEAN. That an RL policy trails a planner with a usable forecast agrees with~\cite{arroyo2022comparison,ruddick2024real,aittahar2024optimal}.
+\subsection{Learned Attackers and Transfer}
 
-\textbf{Under attack at $\eps=0.1$.} The plain MPC breaks down. Random noise already causes $90\kwh$ of shedding per episode, the optimistic bias $890\kwh$, and the attackers trained against it $949$ to $1242\kwh$, spread over $79$ to $95$ hours of the 720. Its operating cost hardly moves: the attack does not make it trade badly, it makes it shed load. All of this energy was avoidable, since in each of these hours the batteries could have covered the deficit with other setpoints. The planner places its import exactly at the limit when that is cheapest, so any reading that understates the net load turns into shed load. The robust MPC removes this failure: it sheds nothing under noise, under the optimistic bias and under every learned attacker, at a cost of up to $12.8\,\$$ per day in operating cost. Only the pessimistic bias leaves $2.8\kwh$ per episode, in 3 of 30 episodes; none of it was avoidable in the hour it occurred, because the phantom deficits had made the planner discharge earlier. The SAC policies bend instead of breaking: under their strongest attack they shed $12$ to $24\kwh$ per episode, and their operating cost rises by $15\,\$$ per day on average. Their damage has two sources. Under the optimistic bias the shed energy is mostly avoidable ($26$ of $28\kwh$ for seed~0), a wrong setpoint as for MPC; under the pessimistic bias it is mostly unavoidable, because the policy runs the batteries lower (mean SoC $0.37$ against $0.46$). TODO-ADV-ATTACK.
-
-\textbf{Attack budget.} Fig.~\ref{fig:budget} shows the strongest attack found at each budget. Plain MPC sheds $564\kwh$ at $\eps=0.05$ and $3127\kwh$ at $\eps=0.2$. The robust MPC holds up to its design budget $\eps_r=0.1$ and collapses beyond it: at $\eps=0.2$ it sheds $1672\kwh$, while SAC sheds $116\kwh$ and is then the cheapest controller in total cost. TODO-SENSITIVITY.
-
-\textbf{Learned versus scripted attacks, and transfer.} Fig.~\ref{fig:transfer} crosses attack sources and controllers. TODO-TRANSFER.
+Fig.~\ref{fig:transfer} crosses attack sources and controllers. Learned attacks are specific to the family they were trained against. Attackers trained against either planner shed more than $1000\kwh$ on the plain MPC and at most $22\kwh$ on the SAC families. Attackers trained against the SAC families are strongest on their own victims and do little more to the plain MPC than random noise ($104$ and $154$ against $90\kwh$). The attacks are specific even within a family: the attacker that sheds $1707\kwh$ on the first SAC seed at $\eps=0.2$ sheds $50$ and $36\kwh$ on the other two, and $314\kwh$ on the hardened policy that shares its first $150{,}000$ training steps. For plain MPC and for all six SAC policies the strongest attack at $\eps\ge0.1$ is an attacker trained against that controller with $\eps=0.2$; for the robust MPC within its design budget, no learned attacker beats the pessimistic bias.
