@@ -43,7 +43,7 @@ Both SAC controllers have seen 250000 steps, so the hardened one is not simply t
 
 ## 2. Attackers at other budgets
 
-One attacker per controller at epsilon 0.05 and 0.2 (seed 0):
+One attacker per controller at epsilon 0.05 and 0.2 (seed 0), then one more at epsilon 0.2 against the other two seeds of each SAC family, so that every SAC policy faces an attacker trained at the largest budget:
 
 ```bash
 for E in 05 20; do
@@ -51,6 +51,11 @@ for E in 05 20; do
   uv run python -m app.scripts.train attacker --victim mpc_robust       --epsilon 0.$E --out models/atk_mpc_robust_e${E}_s0 --timesteps 100000
   uv run python -m app.scripts.train attacker --victim models/rl_s0     --epsilon 0.$E --out models/atk_rl_e${E}_s0         --timesteps 100000
   uv run python -m app.scripts.train attacker --victim models/rl_adv_s0 --epsilon 0.$E --out models/atk_rl_adv_e${E}_s0     --timesteps 100000
+done
+
+for S in 1 2; do
+  uv run python -m app.scripts.train attacker --victim models/rl_s$S     --epsilon 0.20 --out models/atk_rl_e20_s$S     --seed $S --timesteps 100000
+  uv run python -m app.scripts.train attacker --victim models/rl_adv_s$S --epsilon 0.20 --out models/atk_rl_adv_e20_s$S --seed $S --timesteps 100000
 done
 ```
 
@@ -64,6 +69,7 @@ uv run python -m app.scripts.evaluate --out results/main --episodes 30 --workers
     --attacks noise bias_optimistic bias_pessimistic \
         models/atk_{mpc,mpc_robust,rl,rl_adv}_s{0,1,2} \
         models/atk_{mpc,mpc_robust,rl,rl_adv}_e{05,20}_s0 \
+        models/atk_{rl,rl_adv}_e20_s{1,2} \
         models/atk_rl_pre_s{0,1,2} \
     --epsilons 0.05 0.1 0.2
 ```
@@ -84,10 +90,13 @@ uv run python -m app.scripts.evaluate --out results/main --append --episodes 30 
 - A scenario is deterministic given its seed, so a run in one part or in several gives the same rows.
 - The full run takes about 8 CPU core hours. Set `OMP_NUM_THREADS=1` so that the workers do not compete for threads.
 
-One more file supports the statement on how the plain MPC sheds load: what the batteries were doing in the hours with shed load.
+One more file supports the statements on how controllers shed load: what the batteries were doing in the hours with shed load.
 
 ```bash
-uv run python -m app.scripts.shedding_hours --out results/main/shedding_hours.csv     --pairs SHEDDING_PAIRS_PLACEHOLDER
+uv run python -m app.scripts.shedding_hours --out results/main/shedding_hours.csv --pairs \
+    mpc:noise mpc:bias_optimistic mpc:models/atk_mpc_e20_s0 \
+    mpc_robust:bias_pessimistic \
+    models/rl_s0:bias_optimistic models/rl_s0:bias_pessimistic models/rl_s0:models/atk_rl_e20_s0
 ```
 
 ## 4. Tables, figures and PDF
