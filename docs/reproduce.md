@@ -13,10 +13,10 @@ uv run pytest -q
 
 ## Trained models
 
-Model files are not tracked by git. The 6 SAC controllers and 27 attackers behind the paper are in `models.zip`, attached to release [v1.0.0](https://github.com/YassWorks/Microgrid-RL-Research/releases/tag/v1.0.0). Download it and unpack it at the repo root, which fills `models/`:
+Model files are not tracked by git. The 6 SAC controllers and 27 attackers behind the paper are in `models.zip`, attached to release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0). Download it and unpack it at the repo root, which fills `models/`:
 
 ```bash
-gh release download v1.0.0 --repo YassWorks/Microgrid-RL-Research --pattern models.zip
+gh release download v1.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip
 uv run python -m zipfile -e models.zip .
 ```
 

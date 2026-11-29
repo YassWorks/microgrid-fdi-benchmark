@@ -1,5 +1,10 @@
 # Microgrid FDI Benchmark: MPC vs RL under learned sensor attacks
 
+[![CI](https://github.com/YassWorks/microgrid-fdi-benchmark/actions/workflows/ci.yml/badge.svg)](https://github.com/YassWorks/microgrid-fdi-benchmark/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](pyproject.toml)
+[![Release](https://img.shields.io/badge/release-v1.0.0-blue.svg)](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0)
+
 A matched benchmark for one question: when a learned attacker falsifies the sensor readings of a microgrid energy management system (EMS), how do an optimization-based controller and a reinforcement learning controller compare, plain and hardened?
 
 - One simulated microgrid, one cost function, one observation and one attack budget for every controller.
@@ -56,10 +61,10 @@ The live view shows the power flows of every hour and the decisions of the contr
 
 ## Reproduce the paper
 
-[docs/reproduce.md](docs/reproduce.md) lists every command: training the controllers and attackers, the evaluation run, and building the tables, figures and PDF. The per-episode results are in [results/main/](results/main/). The trained models used in the paper are not in git: they are the `models.zip` asset of release [v1.0.0](https://github.com/YassWorks/Microgrid-RL-Research/releases/tag/v1.0.0), unpacked into `models/`. With both, the evaluation and the figures can be rebuilt without training.
+[docs/reproduce.md](docs/reproduce.md) lists every command: training the controllers and attackers, the evaluation run, and building the tables, figures and PDF. The per-episode results are in [results/main/](results/main/). The trained models used in the paper are not in git: they are the `models.zip` asset of release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0), unpacked into `models/`. With both, the evaluation and the figures can be rebuilt without training.
 
 ```bash
-gh release download v1.0.0 --repo YassWorks/Microgrid-RL-Research --pattern models.zip
+gh release download v1.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip
 uv run python -m zipfile -e models.zip .
 ```
 

@@ -9,6 +9,7 @@ authors:
   - family-names: Abid
     given-names: Aymen
     affiliation: "National Institute of Applied Science and Technology (INSAT), University of Carthage"
-repository-code: "https://github.com/YassWorks/Microgrid-RL-Research"
+repository-code: "https://github.com/YassWorks/microgrid-fdi-benchmark"
 license: MIT
-date-released: "2026-11-28"
+version: "1.0.0"
+date-released: "2026-11-29"
