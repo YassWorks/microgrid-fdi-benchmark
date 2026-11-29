@@ -50,6 +50,10 @@ uv run python -m app.scripts.evaluate --out results/quick \
 uv run python -m app.main
 ```
 
+The live view shows the power flows of every hour and the decisions of the controller:
+
+![Live view of the simulated microgrid](paper/figures/live_view.png)
+
 ## Reproduce the paper
 
 [docs/reproduce.md](docs/reproduce.md) lists every command: training the controllers and attackers, the evaluation run, and building the tables, figures and PDF. The per-episode results are in [results/main/](results/main/). The trained models used in the paper are not in git: they are the `models.zip` asset of release [v1.0.0](https://github.com/YassWorks/Microgrid-RL-Research/releases/tag/v1.0.0), unpacked into `models/`. With both, the evaluation and the figures can be rebuilt without training.
@@ -79,7 +83,7 @@ app/src/ems/             Controllers: MPC (HiGHS) and RL
 app/src/attacks/         Attack model and attackers
 app/src/rl/              SAC training for controllers and attackers
 app/src/evaluation/      Benchmark runner, per-episode results, provenance
-app/scripts/             train, evaluate, make_figures, shedding_hours, attack_profile
+app/scripts/             train, evaluate, make_figures, shedding_hours, attack_profile, live_screenshot
 app/tests/               Test suite
 models/                  Trained controllers and attackers (not in git, see the v1.0.0 release)
 results/                 Saved benchmark results

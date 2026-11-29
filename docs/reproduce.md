@@ -125,7 +125,10 @@ uv run python -m app.scripts.shedding_hours --out results/main/shedding_hours.cs
 
 ```bash
 uv run python -m app.scripts.make_figures --results results/main --out paper/generated
+uv run python -m app.scripts.live_screenshot --out paper/figures/live_view.png --hour 27
 cd paper && tectonic main.tex
 ```
+
+`live_screenshot` saves the frame of the live renderer shown in the paper: the plain MPC without attack, hour 27 of the episode with seed 1000. It needs no display.
 
 `make_figures` also writes two files behind the tables and figures: `paper/generated/scenario_means.csv` (mean over episodes for every controller, attack and budget) and `paper/generated/family_summary.csv` (mean and spread over the training seeds of each controller family, clean and under its costliest noise, bias, learned and overall attack).
