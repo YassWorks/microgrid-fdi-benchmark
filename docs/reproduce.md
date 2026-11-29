@@ -41,6 +41,8 @@ uv run python -m app.scripts.train attacker --victim models/rl_adv_s$S --out mod
 
 Both SAC controllers have seen 250000 steps, so the hardened one is not simply the better-trained one.
 
+`--init` needs the replay buffer that training writes next to a model (`<path>_replay.pkl`, about 48 MB). Replay buffers are not in the repo, so the two continuation steps need a starting policy trained locally.
+
 ## 2. Attackers at other budgets
 
 One attacker per controller at epsilon 0.05 and 0.2 (seed 0), then one more at epsilon 0.2 against the other two seeds of each SAC family, so that every SAC policy faces an attacker trained at the largest budget:

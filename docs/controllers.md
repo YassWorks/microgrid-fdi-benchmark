@@ -17,7 +17,7 @@ Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`
 
 ## Robust MPC (`robust_epsilon > 0`)
 
-Same planner, plus a worst-case requirement: the battery plan must keep the import within its limit even if every reading is off by up to `robust_epsilon` in the bad direction (load higher, generation and battery charge lower). A shortfall against that requirement is priced at the value of lost load.
+Same planner, plus a worst-case requirement: the battery plan must keep the import within its limit even if every reading is off by up to `robust_epsilon` in the bad direction (load higher, generation and battery charge lower). A shortfall against that requirement is priced at the value of lost load, discounted by 1% per hour of lead time so that the plan serves the current hour first.
 
 - For the current hour this means: no falsification within the budget can cause unserved load, as long as the batteries can deliver the plan.
 - If the plan cannot meet the requirement in the current hour, the missing power is added to the battery requests anyway. A battery delivers what it physically holds, so an attacker cannot hide stored energy by under-reporting the charge.
