@@ -24,8 +24,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-FAMILIES = ["mpc", "mpc_headroom_20", "mpc_robust", "rl", "rl_adv"]
+FAMILIES = ["rule", "mpc", "mpc_headroom_20", "mpc_robust", "rl", "rl_adv"]
 LABELS = {
+    "rule": "Rule",
     "mpc": "MPC",
     "mpc_headroom_20": "Margin MPC",
     "mpc_robust": "Robust MPC",
@@ -34,6 +35,7 @@ LABELS = {
 }
 BLUE, ORANGE, INK, MUTED = "#257de0", "#f47230", "#191919", "#666666"
 STYLE = {
+    "rule": {"color": MUTED, "linestyle": "-.", "marker": "D", "mfc": "white"},
     "mpc": {"color": BLUE, "linestyle": "-", "marker": "o", "mfc": BLUE},
     "mpc_headroom_20": {"color": BLUE, "linestyle": ":", "marker": "^", "mfc": "white"},
     "mpc_robust": {"color": BLUE, "linestyle": "--", "marker": "o", "mfc": "white"},

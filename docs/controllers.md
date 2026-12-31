@@ -27,6 +27,10 @@ Same planner, plus a worst-case requirement: the battery plan must keep the impo
 - If the plan cannot meet the requirement in the current hour, the missing power is added to the battery requests anyway. A battery delivers what it physically holds, so an attacker cannot hide stored energy by under-reporting the charge.
 - The cost of the protection is a higher bill when nobody attacks.
 
+## Rule (`type: rule`)
+
+`SelfConsumptionEMS` (`app/src/ems/rule.py`) charges the batteries with the reported surplus of generation and discharges them to cover a reported deficit. It is a reference that shows how much the planners and the SAC policies gain over a rule without a model or training.
+
 ## RL (`type: rl`)
 
 `RLEMS` (`app/src/ems/rl.py`) applies a trained SAC policy.

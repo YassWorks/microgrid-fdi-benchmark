@@ -99,7 +99,7 @@ components:
     type: weather
     config: {}
 
-# Named controllers. `type: mpc` takes MPCEMS keyword arguments,
+# Named controllers. `type: mpc` takes MPCEMS keyword arguments, `type: rule` takes none,
 # `type: rl` takes the path of a saved SAC model (without extension).
 controllers:
   mpc:
@@ -125,6 +125,9 @@ controllers:
   mpc_headroom_30:
     type: mpc
     import_margin_kw: 30
+  # Self-consumption rule: no model, no forecast, no training. A reference for the costs.
+  rule:
+    type: rule
   # Plain MPC whose forecasts decay at half the true persistence.
   mpc_misforecast:
     type: mpc

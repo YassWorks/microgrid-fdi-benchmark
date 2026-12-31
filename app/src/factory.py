@@ -6,6 +6,7 @@ from app.src.attacks.base import BaseAttacker
 from app.src.attacks.scripted import BiasAttacker, NoiseAttacker
 from app.src.ems.base import BaseEMS
 from app.src.ems.mpc import MPCEMS
+from app.src.ems.rule import SelfConsumptionEMS
 from app.src.env.components.external.pricing import PriceData
 from app.src.env.components.external.weather import WeatherData
 from app.src.env.components.generation.solar import SolarProduction
@@ -81,6 +82,8 @@ def build_ems(config: dict, name: str) -> BaseEMS:
             max_export_kw=config["grid"]["max_export_kw"],
             **spec,
         )
+    if kind == "rule":
+        return SelfConsumptionEMS(build_components(config))
     if kind == "rl":
         from app.src.ems.rl import RLEMS
 
@@ -88,7 +91,12 @@ def build_ems(config: dict, name: str) -> BaseEMS:
     raise ValueError(f"Unknown controller type '{kind}'")
 
 
-CONTROLLER_LABELS = {"mpc": "MPC", "mpc_robust": "Robust MPC"}
+CONTROLLER_LABELS = {
+    "mpc": "MPC",
+    "mpc_headroom_20": "Margin MPC",
+    "mpc_robust": "Robust MPC",
+    "rule": "Self-consumption rule",
+}
 
 
 def describe_run(controller: str, attack: dict | None) -> str:
