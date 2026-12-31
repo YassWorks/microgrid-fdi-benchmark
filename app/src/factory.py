@@ -46,6 +46,7 @@ def build_env(
     config: dict,
     attacker: BaseAttacker | None = None,
     render_mode: str | None = None,
+    render_options: dict | None = None,
 ) -> MicrogridEnv:
     system = MicrogridSystem(
         components=build_components(config),
@@ -58,6 +59,7 @@ def build_env(
         episode_horizon=config["episode_horizon"],
         attacker=attacker,
         render_mode=render_mode,
+        render_options=render_options,
     )
 
 
@@ -82,6 +84,16 @@ def build_ems(config: dict, name: str) -> BaseEMS:
 
         return RLEMS(config=config, **spec)
     raise ValueError(f"Unknown controller type '{kind}'")
+
+
+def describe_run(controller: str, attack: dict | None) -> str:
+    """One line for the live view: which controller runs against which attack."""
+    if not attack or attack.get("type", "none") == "none":
+        return f"{controller}, no attack"
+    kind = {"bias": f"{attack.get('mode', 'optimistic')} bias", "rl": "learned"}.get(
+        attack["type"], attack["type"]
+    )
+    return f"{controller}, {kind} attack up to {attack['epsilon']:.0%}"
 
 
 def build_attacker(spec: dict | None) -> BaseAttacker | None:

@@ -1,153 +1,153 @@
-"""UI widgets for the microgrid renderer."""
+"""Playback controls: play/pause, one-hour step, speed and the stop-on-shed switch."""
 
+from dataclasses import dataclass
 from typing import ClassVar
 
 import pygame
 
-from app.src.env.rendering.palette import COLORS
+from app.src.env.rendering.draw import draw_text, icon, rounded_rect, text_width
+from app.src.env.rendering.layout import Layout
+from app.src.env.rendering.palette import Theme, ink_on
+
+Rect = pygame.Rect
 
 
-class SpeedSlider:
-    """Discrete speed slider with clickable preset segments."""
+@dataclass
+class Playback:
+    """State of the controls. The renderer reads it, clicks and keys change it."""
 
-    PRESETS: ClassVar[list[float | str]] = [0.25, 0.5, 1.0, 2.0, 4.0, "max"]
-    LABELS: ClassVar[list[str]] = ["0.25x", "0.5x", "1x", "2x", "4x", "MAX"]
+    SPEEDS: ClassVar[tuple[float | None, ...]] = (0.25, 0.5, 1.0, 2.0, 4.0, None)
+    LABELS: ClassVar[tuple[str, ...]] = ("0.25×", "0.5×", "1×", "2×", "4×", "Max")
+    BASE_DELAY_MS: ClassVar[float] = 500.0
 
-    def __init__(
-        self,
-        rect: tuple[int, int, int, int],
-        font: pygame.font.Font,
-    ):
-        self.x, self.y, self.w, self.h = rect
-        self.font = font
-        self.selected_index = 2  # default 1x
-        self.segment_w = self.w // len(self.PRESETS)
+    speed: int = 2
+    paused: bool = False
+    stop_on_shed: bool = True
+    step_requested: bool = False
 
     @property
-    def current_preset(self) -> float | str:
-        return self.PRESETS[self.selected_index]
+    def delay_ms(self) -> float:
+        """Time one simulated hour stays on screen; 0 at the maximum speed."""
+        factor = self.SPEEDS[self.speed]
+        return 0.0 if factor is None else self.BASE_DELAY_MS / factor
 
-    def get_step_delay_ms(self) -> float:
-        """Return delay between steps based on current preset.
+    def apply(self, command: str) -> None:
+        if command == "pause":
+            self.paused = not self.paused
+        elif command == "step":
+            self.paused = True
+            self.step_requested = True
+        elif command == "stop_on_shed":
+            self.stop_on_shed = not self.stop_on_shed
+        elif command.startswith("speed:"):
+            self.speed = int(command.split(":")[1])
 
-        'max' returns 0 (no delay).  Smaller multipliers = longer delays.
-        """
-        preset = self.current_preset
-        if preset == "max":
-            return 0.0
-        base_delay = 500.0  # ms at 1x
-        return base_delay / float(preset)
+    def take_step(self) -> bool:
+        """True once after a step was requested."""
+        requested, self.step_requested = self.step_requested, False
+        return requested
 
-    def handle_click(self, pos: tuple[int, int]) -> bool:
-        """Check if click is inside the slider and update selection."""
-        mx, my = pos
-        if not (self.x <= mx <= self.x + self.w and self.y <= my <= self.y + self.h):
-            return False
-        idx = (mx - self.x) // self.segment_w
-        idx = max(0, min(idx, len(self.PRESETS) - 1))
-        self.selected_index = idx
-        return True
 
-    def draw(self, surface: pygame.Surface) -> None:
-        # Background
-        pygame.draw.rect(
-            surface, COLORS["ems_bg"], (self.x, self.y, self.w, self.h), border_radius=6
+KEY_COMMANDS = {
+    pygame.K_SPACE: "pause",
+    pygame.K_RIGHT: "step",
+    pygame.K_s: "stop_on_shed",
+    pygame.K_t: "theme",
+    **{
+        key: f"speed:{i}"
+        for i, key in enumerate(
+            (
+                pygame.K_1,
+                pygame.K_2,
+                pygame.K_3,
+                pygame.K_4,
+                pygame.K_5,
+                pygame.K_6,
+            )
         )
-        pygame.draw.rect(
+    },
+}
+
+
+def draw_controls(
+    surface: pygame.Surface,
+    layout: Layout,
+    theme: Theme,
+    playback: Playback,
+    mouse: tuple[int, int] | None,
+) -> list[tuple[Rect, str]]:
+    """Draw the control bar and return the clickable areas with their commands."""
+    px, area = layout.px, layout.footer
+    size, h, y = px(14), area.h, area.y
+    targets: list[tuple[Rect, str]] = []
+
+    def button(rect: Rect, command: str, active: bool = False) -> Rect:
+        hover = mouse is not None and rect.collidepoint(mouse)
+        fill = theme.text if active else theme.raised if hover else theme.surface
+        rounded_rect(surface, rect, px(9), fill, theme.border)
+        targets.append((rect, command))
+        return rect
+
+    # Play/pause is the main action, so it is the filled one
+    x = area.x
+    label = "Play" if playback.paused else "Pause"
+    w = px(48) + max(text_width(t, size, True) for t in ("Play", "Pause"))
+    rect = button(Rect(x, y, w, h), "pause", active=True)
+    ink = ink_on(theme.text)
+    glyph = icon("play" if playback.paused else "pause", px(14), ink)
+    surface.blit(glyph, (rect.x + px(14), rect.centery - glyph.get_height() // 2))
+    draw_text(surface, label, (rect.x + px(36), rect.centery), size, ink, bold=True)
+    x = rect.right + px(8)
+
+    rect = button(Rect(x, y, px(44), h), "step")
+    glyph = icon("next", px(14), theme.text)
+    surface.blit(glyph, glyph.get_rect(center=rect.center))
+    x = rect.right + px(16)
+
+    # Speed: one segmented control
+    segment = px(52)
+    strip = Rect(x, y, segment * len(playback.LABELS), h)
+    rounded_rect(surface, strip, px(9), theme.surface, theme.border)
+    for i, text in enumerate(playback.LABELS):
+        cell = Rect(x + i * segment, y, segment, h).inflate(-px(6), -px(6))
+        selected = i == playback.speed
+        if selected or (mouse is not None and cell.collidepoint(mouse)):
+            rounded_rect(surface, cell, px(7), theme.raised)
+        draw_text(
             surface,
-            COLORS["ems_border"],
-            (self.x, self.y, self.w, self.h),
-            width=2,
-            border_radius=6,
+            text,
+            cell.center,
+            size,
+            theme.text if selected else theme.muted,
+            bold=selected,
+            align="center",
         )
-        for i, label in enumerate(self.LABELS):
-            sx = self.x + i * self.segment_w
-            color = COLORS["text"] if i == self.selected_index else COLORS["text_dim"]
-            bg = (80, 80, 110) if i == self.selected_index else (0, 0, 0, 0)
-            if i == self.selected_index:
-                pygame.draw.rect(
-                    surface,
-                    bg,
-                    (sx + 2, self.y + 2, self.segment_w - 4, self.h - 4),
-                    border_radius=4,
-                )
-            text = self.font.render(label, True, color)
-            tx = sx + (self.segment_w - text.get_width()) // 2
-            ty = self.y + (self.h - text.get_height()) // 2
-            surface.blit(text, (tx, ty))
+        targets.append((cell, f"speed:{i}"))
+    x = strip.right + px(16)
 
-
-class PauseButton:
-    def __init__(
-        self,
-        rect: tuple[int, int, int, int],
-        font: pygame.font.Font,
-    ):
-        self.x, self.y, self.w, self.h = rect
-        self.font = font
-        self.paused = False
-
-    def toggle(self) -> None:
-        self.paused = not self.paused
-
-    def handle_click(self, pos: tuple[int, int]) -> bool:
-        mx, my = pos
-        if self.x <= mx <= self.x + self.w and self.y <= my <= self.y + self.h:
-            self.toggle()
-            return True
-        return False
-
-    def draw(self, surface: pygame.Surface) -> None:
-        color = (100, 100, 130) if self.paused else (70, 70, 95)
-        pygame.draw.rect(
-            surface, color, (self.x, self.y, self.w, self.h), border_radius=6
+    text = "Pause when load is shed"
+    if x + px(44) + text_width(text, size) <= area.right:
+        rect = Rect(x, y, px(44) + text_width(text, size), h)
+        track = Rect(x, area.centery - px(9), px(32), px(18))
+        on = playback.stop_on_shed
+        rounded_rect(surface, track, track.h // 2, theme.good if on else theme.border)
+        knob = Rect(0, track.y + px(3), track.h - 2 * px(3), track.h - 2 * px(3))
+        knob.x = track.right - knob.w - px(3) if on else track.x + px(3)
+        rounded_rect(surface, knob, knob.h // 2, (255, 255, 255))
+        draw_text(
+            surface, text, (track.right + px(10), area.centery), size, theme.muted
         )
-        pygame.draw.rect(
+        targets.append((rect, "stop_on_shed"))
+        x = rect.right
+
+    hint = "Space: pause    →: next hour    1 to 6: speed    T: theme"
+    if x + px(24) + text_width(hint, px(12)) <= area.right:
+        draw_text(
             surface,
-            COLORS["ems_border"],
-            (self.x, self.y, self.w, self.h),
-            width=2,
-            border_radius=6,
+            hint,
+            (area.right, area.centery),
+            px(12),
+            theme.muted,
+            align="right",
         )
-        label = "> PLAY" if self.paused else "|| PAUSE"
-        text = self.font.render(label, True, COLORS["text"])
-        tx = self.x + (self.w - text.get_width()) // 2
-        ty = self.y + (self.h - text.get_height()) // 2
-        surface.blit(text, (tx, ty))
-
-
-class PanHandler:
-    """Tracks left-mouse drag to pan a layout camera."""
-
-    def __init__(self, layout):
-        self.layout = layout
-        self.dragging = False
-        self.last_pos: tuple[int, int] | None = None
-
-    def handle_event(self, event: pygame.event.Event) -> bool:
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            self.dragging = True
-            self.last_pos = event.pos
-            return True
-        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-            self.dragging = False
-            self.last_pos = None
-            return True
-        if (
-            event.type == pygame.MOUSEMOTION
-            and self.dragging
-            and self.last_pos is not None
-        ):
-            # Convert both positions to world space so panning is correct at any zoom
-            world_old = self.layout.screen_to_world(self.last_pos)
-            world_new = self.layout.screen_to_world(event.pos)
-            dx = world_old[0] - world_new[0]
-            dy = world_old[1] - world_new[1]
-            self.layout.pan(int(dx), int(dy))
-            self.last_pos = event.pos
-            return True
-        if event.type == pygame.MOUSEWHEEL:
-            factor = 1.1 if event.y > 0 else 0.9
-            self.layout.apply_zoom(factor, pygame.mouse.get_pos())
-            return True
-        return False
+    return targets

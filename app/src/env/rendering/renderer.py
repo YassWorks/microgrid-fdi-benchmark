@@ -1,35 +1,55 @@
-"""Main Pygame renderer for the microgrid environment."""
+"""Live view of the microgrid in a Pygame window or as RGB frames."""
 
-import warnings
+import math
+import time
+from collections import deque
 from typing import Any
 
 import numpy as np
-
-warnings.filterwarnings(
-    "ignore",
-    message=".*pkg_resources is deprecated as an API.*",
-    category=UserWarning,
-)
 import pygame
 
-from app.src.env.rendering.animator import FlowState
-from app.src.env.rendering.layout import RadialLayout
-from app.src.env.rendering.palette import ALARM_COLORS, COLORS
-from app.src.env.rendering.widgets import PanHandler, PauseButton, SpeedSlider
+from app.src.env.rendering.diagram import (
+    Tooltip,
+    compute_geometry,
+    draw_bus,
+    draw_cards,
+    draw_feeders,
+    nice_ceiling,
+    strip_segments,
+)
+from app.src.env.rendering.draw import draw_text, rounded_rect, text_width
+from app.src.env.rendering.layout import Layout, compute_layout
+from app.src.env.rendering.palette import THEMES
+from app.src.env.rendering.panels import (
+    draw_costs,
+    draw_header,
+    draw_history,
+    draw_sensors,
+)
+from app.src.env.rendering.snapshot import Snapshot, build_snapshot
+from app.src.env.rendering.widgets import KEY_COMMANDS, Playback, draw_controls
+
+FPS = 60
+# At full speed the numbers change with every frame, so fewer frames lose nothing
+# and leave the time to the simulation.
+FPS_AT_MAX = 30
+HISTORY_HOURS = 48
+# Time constant of the transitions between two hours.
+EASE_SECONDS = 0.09
+
+
+def _now_ms() -> float:
+    return time.perf_counter() * 1000
 
 
 class MicrogridRenderer:
-    """Pygame-based renderer for a microgrid Gymnasium environment.
+    """
+    Draws the simulated microgrid, one hour at a time.
 
-    Features
-    --------
-    * Auto-scaling radial layout (no overlaps, pan with left-drag)
-    * Bidirectional dotted wires with animated flow dots
-    * Ghosted dashed lines when EMS request was physically overridden
-    * EMS decision HUD panel (request vs actual)
-    * Speed slider (0.25x … MAX) + Pause/Play
-    * Moderate alarms: blackout flash, curtailment pulse
-    * External data badges on diagram + in panel
+    ``update`` takes the result of an hour, ``render`` draws a frame and
+    ``play`` keeps the window alive until the next hour is due. Everything that
+    only changes with the hour is drawn once and reused, so a frame costs little
+    and the motion runs at 60 frames per second at every playback speed.
     """
 
     def __init__(
@@ -37,628 +57,253 @@ class MicrogridRenderer:
         components: dict[str, Any],
         render_mode: str,
         window_size: tuple[int, int] = (1500, 900),
+        grid_limits: tuple[float, float] = (100.0, 100.0),
+        caption: str = "",
+        theme: str = "dark",
     ):
-        # Inject a synthetic grid component so it renders on the diagram
-        # just like any physical component (node, icon, wire, flow arrows).
-        self.components = dict(components)
-        self.components["grid"] = type(
-            "GridComp", (), {"type": "grid", "name": "grid"}
-        )()
-
+        self.components = components
         self.render_mode = render_mode
-        self.window_w, self.window_h = window_size
+        self.grid_limits = grid_limits
+        self.caption = caption
+        self.theme_name = theme
 
-        pygame.init()
+        pygame.font.init()
         if render_mode == "human":
-            self.screen = pygame.display.set_mode(window_size)
-            pygame.display.set_caption("Microgrid Simulation")
+            pygame.display.init()
+            self.screen = pygame.display.set_mode(window_size, pygame.RESIZABLE)
+            pygame.display.set_caption("Microgrid live view")
         else:
             self.screen = pygame.Surface(window_size)
 
-        self.layout = RadialLayout(self.components, viewport_size=window_size)
-        self.layout.center_camera()
+        self.playback = Playback()
+        self.snapshot: Snapshot | None = None
+        self.history: deque[Snapshot] = deque(maxlen=HISTORY_HOURS)
+        self.shed_kwh = 0.0
 
-        self.flow_states: dict[str, FlowState] = {
-            name: FlowState(name, comp.type)
-            for name, comp in self.components.items()
-            if comp.type != "external"
-        }
+        self._shown: dict[str, float] = {}
+        self._phase = 0.0
+        self._static: pygame.Surface | None = None
+        self._tooltips: list[Tooltip] = []
+        self._targets: list[tuple[pygame.Rect, str]] = []
+        self._last_frame_ms: float | None = None
+        self._redraw = True
 
-        # Fonts — base sizes; actual render size scales with zoom
-        self._font_cache: dict[int, pygame.font.Font] = {}
-        self._base_font_size = 18
-        self._base_title_size = 24
-        self._base_big_size = 32
-
-        # Keep font aliases for widgets / panel drawing
-        self.font = self._get_font(self._base_font_size)
-        self.title_font = self._get_font(self._base_title_size)
-        self.big_font = self._get_font(self._base_big_size)
-
-        # Animation phase (increments each frame)
-        self.phase = 0.0
-
-        # UI widgets (screen-space coordinates) — larger
-        self.slider = SpeedSlider(
-            (self.window_w - 530, self.window_h - 60, 500, 44), self.font
-        )
-        self.pause_btn = PauseButton(
-            (self.window_w - 660, self.window_h - 60, 120, 44), self.font
-        )
-        self.pan_handler = PanHandler(self.layout)
-
-        # Alarm state
-        self.blackout_flash = 0
-        self.curtailment_nodes: set[str] = set()
-        self.flash_alpha = 0
-
-        # External data cache
-        self.price = 0.0
-        self.weather: dict[str, Any] = {}
-
-        # Color map per component type
-        self._type_colors: dict[str, tuple] = {
-            "generation": COLORS["solar"],
-            "storage": COLORS["battery"],
-            "load": COLORS["load"],
-            "grid": COLORS["grid"],
-        }
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
+    @property
+    def theme(self):
+        return THEMES[self.theme_name]
 
     def reset_episode(self) -> None:
-        """Clear per-episode alarm state so a new run starts clean."""
-        self.blackout_flash = 0
-        self.curtailment_nodes = set()
-        self._last_action = {}
-        self._last_output = {}
-        # Also release pause so the new episode doesn't start frozen
-        self.pause_btn.paused = False
+        """Forget the previous episode. The chosen speed and switches stay."""
+        self.snapshot = None
+        self.history.clear()
+        self.shed_kwh = 0.0
+        self._shown = {}
+        self.playback.paused = False
+        self._invalidate()
 
     def update(
         self,
         action: dict,
         out: dict,
-        time: int = 0,
-        balance: float = 0.0,
+        hour: int,
+        profit: float,
+        readings: tuple[dict, dict] | None = None,
     ) -> None:
-        """Feed the latest action (EMS request) and step output (actual) into the renderer."""
-        self.phase += 1.0
-        self._last_action = action
-        self._last_output = out
-        self.time = time
-        self.balance = balance
-
-        # Update external data cache
-        self._update_external_data(out)
-
-        # Update flow states
-        for name, state in self.flow_states.items():
-            comp = self.components[name]
-            actual = self._extract_actual(out, name, comp)
-            # Loads and the grid have no setpoint, so requested = actual.
-            if comp.type in ("load", "grid"):
-                requested = actual
-            else:
-                requested = self._extract_requested(action, name, comp, out)
-            state.update(requested, actual)
-
-        # Alarm detection + auto-pause on unserved load
-        if out.get("unserved_kwh", 0.0) > 1e-3:
-            self.blackout_flash = 45  # ~1.5s at 30fps
-            self.pause_btn.paused = True  # freeze so user can inspect the failure
-        else:
-            self.blackout_flash = max(0, self.blackout_flash - 1)
-
-        self.curtailment_nodes = self._detect_curtailment(out)
-
-    def process_events(self) -> None:
-        """Pump pygame events (panning, zoom, widgets). Must be called each frame."""
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                pygame.quit()
-                raise SystemExit
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                # Widgets take precedence over panning
-                if self.slider.handle_click(event.pos):
-                    continue
-                if self.pause_btn.handle_click(event.pos):
-                    continue
-            self.pan_handler.handle_event(event)
-
-    @property
-    def paused(self) -> bool:
-        return self.pause_btn.paused
-
-    def sleep(self) -> None:
-        """Handle inter-step delay smoothly by running event/render loop at ~60fps.
-
-        This decouples panning/zoom from simulation speed, so the camera stays
-        buttery smooth even when the simulation is crawling at 0.25x.
         """
-        delay = self.slider.get_step_delay_ms()
-        start_ticks = pygame.time.get_ticks()
-        was_paused = False
+        Show a dispatched hour.
+
+        ``out`` is the result of ``MicrogridSystem.step`` for ``hour`` and
+        ``readings`` the (real, seen) observations the controller had for it.
+        """
+        self.snapshot = build_snapshot(
+            self.components, self.grid_limits, action, out, hour, profit, readings
+        )
+        self.history.append(self.snapshot)
+        self.shed_kwh += self.snapshot.unserved
+        if self.snapshot.unserved > 1e-3 and self.playback.stop_on_shed:
+            self.playback.paused = True
+        self._invalidate()
+
+    # --- Window loop
+
+    def play(self) -> None:
+        """Run the window until the next hour is due, or while paused."""
+        start = _now_ms()
+        clock = pygame.time.Clock()
+        # At full speed the simulation must not wait for the screen
+        if self.playback.delay_ms == 0 and not self.playback.paused:
+            if self._ms_since_frame() < 1000 / FPS_AT_MAX:
+                return
+            self.process_events()
+            self.render()
+            if not self.playback.paused:
+                return
 
         while True:
             self.process_events()
-            self.render()
+            if self.playback.take_step():
+                self.render()
+                return
+            if not self.playback.paused or self._redraw or self._moving():
+                self.render()
+            if self.playback.paused:
+                start = _now_ms() - self.playback.delay_ms / 2
+            elif _now_ms() - start >= self.playback.delay_ms:
+                return
+            clock.tick(FPS)
 
-            if self.paused:
-                if not was_paused:
-                    was_paused = True
-                # Stay in the loop at ~60 fps until PLAY is clicked
-                pygame.time.wait(16)
-                continue
+    def process_events(self) -> None:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                raise SystemExit
+            if event.type == pygame.KEYDOWN and event.key in KEY_COMMANDS:
+                self._apply(KEY_COMMANDS[event.key])
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                for rect, command in self._targets:
+                    if rect.collidepoint(event.pos):
+                        self._apply(command)
+                        break
+            elif event.type in (pygame.VIDEORESIZE, pygame.WINDOWEXPOSED):
+                self._invalidate()
+            elif event.type in (pygame.MOUSEMOTION, pygame.WINDOWLEAVE):
+                self._redraw = True
 
-            # Just unpaused — clear lingering alarm flashes so they
-            # don't leak into the next step / episode
-            if was_paused:
-                self.blackout_flash = 0
-                was_paused = False
+    def _apply(self, command: str) -> None:
+        if command == "theme":
+            self.theme_name = "light" if self.theme_name == "dark" else "dark"
+            self._invalidate()
+        else:
+            self.playback.apply(command)
+        self._redraw = True
 
-            elapsed = pygame.time.get_ticks() - start_ticks
-            if elapsed >= delay:
-                break
+    def _invalidate(self) -> None:
+        self._static = None
+        self._redraw = True
 
-            # Cap refresh at ~60 fps so we don't spin the CPU
-            remaining = delay - elapsed
-            pygame.time.wait(int(min(16, max(1, remaining))))
+    def _ms_since_frame(self) -> float:
+        if self._last_frame_ms is None:
+            return math.inf
+        return _now_ms() - self._last_frame_ms
+
+    # --- Drawing
 
     def render(self) -> np.ndarray | None:
-        """Draw one frame and return RGB array if ``render_mode == 'rgb_array'``."""
-        # Sync layout viewport with current surface size (handles window resize)
-        self.layout.set_viewport(self.screen.get_size())
+        """Draw one frame; returns it as an array in ``rgb_array`` mode."""
+        live = self.render_mode == "human"
+        if live:
+            self.screen = pygame.display.get_surface()
+        elapsed = min(0.1, self._ms_since_frame() / 1000) if live else math.inf
+        self._last_frame_ms = _now_ms()
+        self._redraw = False
 
-        self.screen.fill(COLORS["bg"])
+        layout = self._layout()
+        theme = self.theme
+        if self._static is None:
+            self._draw_static(layout)
+        self.screen.blit(self._static, (0, 0))
+        tooltips = list(self._tooltips)
 
-        # World-space drawing
-        self._draw_wires()
-        self._draw_bus()
-        self._draw_component_nodes()
-        self._draw_external_badges()
+        if self.snapshot is not None:
+            self._ease(elapsed)
+            if live and not self.playback.paused:
+                self._phase += elapsed * 1.6
+            geometry = compute_geometry(layout, self.snapshot.devices)
+            draw_feeders(self.screen, layout, theme, geometry, self._shown, self._phase)
+            peak = max(sum(s.sinks.values()) for s in self.history)
+            tooltips += draw_bus(
+                self.screen,
+                layout,
+                theme,
+                geometry,
+                self.snapshot,
+                self._shown,
+                nice_ceiling(peak),
+            )
 
-        # Screen-space UI / HUD — snap to right edge using current surface size
-        surf_w, surf_h = self.screen.get_size()
-        self._draw_ems_panel(surf_w, surf_h)
-        self._draw_info_overlay(surf_w, surf_h)
-
-        # Position widgets flush-right with padding, no overlap
-        # Pause at far right, slider to its left with 20px gap
-        self.pause_btn.x = surf_w - self.pause_btn.w - 24
-        self.pause_btn.y = surf_h - self.pause_btn.h - 18
-        self.pause_btn.draw(self.screen)
-
-        self.slider.x = self.pause_btn.x - 20 - self.slider.w
-        self.slider.y = self.pause_btn.y
-        self.slider.draw(self.screen)
-
-        self._draw_legend(surf_w, surf_h)
-        self._draw_alarm_overlays(surf_w, surf_h)
-
-        if self.render_mode == "human":
-            pygame.display.flip()
-            return None
-        else:
+        if not live:
             return pygame.surfarray.array3d(self.screen).transpose(1, 0, 2)
 
+        mouse = pygame.mouse.get_pos() if pygame.mouse.get_focused() else None
+        self._targets = draw_controls(self.screen, layout, theme, self.playback, mouse)
+        self._draw_tooltip(layout, tooltips, mouse)
+        pygame.display.flip()
+        return None
+
+    def _layout(self) -> Layout:
+        live = self.render_mode == "human"
+        return compute_layout(self.screen.get_size(), controls=live)
+
+    def _draw_static(self, layout) -> None:
+        """Draw what stays the same until the next hour or window change."""
+        surface = pygame.Surface(self.screen.get_size())
+        if self.render_mode == "human":
+            surface = surface.convert()
+        theme, snapshot = self.theme, self.snapshot
+        surface.fill(theme.bg)
+        draw_header(surface, layout, theme, self.caption, snapshot, self.shed_kwh)
+        self._tooltips = []
+        if snapshot is not None:
+            geometry = compute_geometry(layout, snapshot.devices)
+            self._tooltips += draw_cards(surface, layout, theme, geometry, snapshot)
+        else:
+            draw_text(
+                surface,
+                "Waiting for the first hour",
+                layout.diagram.center,
+                layout.px(16),
+                theme.muted,
+                align="center",
+            )
+        if layout.panels:
+            sensors, costs, recent = layout.panels
+            draw_sensors(surface, layout, theme, sensors, snapshot)
+            draw_costs(surface, layout, theme, costs, snapshot)
+            self._tooltips += draw_history(surface, layout, theme, recent, self.history)
+        self._static = surface
+
+    def _targets_kw(self) -> dict[str, float]:
+        sources, sinks = strip_segments(self.snapshot)
+        geometry = compute_geometry(self._layout(), self.snapshot.devices)
+        return {d.name: d.power for d, _ in geometry.cards} | dict(sources + sinks)
+
+    def _ease(self, elapsed: float) -> None:
+        """Move the drawn powers towards the ones of the current hour."""
+        share = 1.0 - math.exp(-elapsed / EASE_SECONDS)
+        shown = {}
+        for key, target in self._targets_kw().items():
+            value = self._shown.get(key, target)
+            value += (target - value) * share
+            shown[key] = target if abs(target - value) < 0.05 else value
+        self._shown = shown
+
+    def _moving(self) -> bool:
+        return self.snapshot is not None and self._shown != self._targets_kw()
+
+    def _draw_tooltip(self, layout, tooltips: list[Tooltip], mouse) -> None:
+        if mouse is None:
+            return
+        lines = next(
+            (t for rect, t in reversed(tooltips) if rect.collidepoint(mouse)), None
+        )
+        if lines is None:
+            return
+        px, theme = layout.px, self.theme
+        w = max(text_width(t, px(13), i == 0) for i, t in enumerate(lines)) + px(24)
+        box = pygame.Rect(mouse[0] + px(14), mouse[1] + px(14), w, 0)
+        box.h = px(20) * len(lines) + px(14)
+        box.clamp_ip(self.screen.get_rect())
+        rounded_rect(self.screen, box, px(8), theme.raised, theme.muted)
+        for i, text in enumerate(lines):
+            draw_text(
+                self.screen,
+                text,
+                (box.x + px(12), box.y + px(17) + i * px(20)),
+                px(13),
+                theme.text,
+                bold=i == 0,
+            )
+
     def close(self) -> None:
-        pygame.quit()
-
-    # ------------------------------------------------------------------
-    # Font cache (zoom-aware)
-    # ------------------------------------------------------------------
-
-    def _get_font(self, base_size: int) -> pygame.font.Font:
-        """Return a font scaled by current zoom, caching by size."""
-        scaled = max(8, min(48, int(base_size * self.layout.zoom)))
-        if scaled not in self._font_cache:
-            self._font_cache[scaled] = pygame.font.SysFont("monospace", scaled)
-        return self._font_cache[scaled]
-
-    # ------------------------------------------------------------------
-    # Drawing helpers — world space
-    # ------------------------------------------------------------------
-
-    def _draw_wires(self) -> None:
-        bus_screen = self.layout.world_to_screen(self.layout.bus_pos)
-        for name, state in self.flow_states.items():
-            node_screen = self.layout.world_to_screen(self.layout.positions[name])
-            color = self._node_color(name)
-            state.draw_wire(self.screen, bus_screen, node_screen, self.phase, color)
-
-    def _draw_bus(self) -> None:
-        rect = self.layout.get_bus_rect(bus_size=80)
-        pygame.draw.rect(self.screen, COLORS["bus"], rect, border_radius=10)
-        pygame.draw.rect(self.screen, (200, 200, 200), rect, width=4, border_radius=10)
-        font = self._get_font(self._base_font_size)
-        label = font.render("BUS", True, (0, 0, 0))
-        self.screen.blit(
-            label,
-            (
-                rect[0] + (rect[2] - label.get_width()) // 2,
-                rect[1] + (rect[3] - label.get_height()) // 2,
-            ),
-        )
-
-    def _draw_component_nodes(self) -> None:
-        z = self.layout.zoom
-        m = int(10 * z)  # margin
-        icon_s = int(28 * z)  # icon size
-        font = self._get_font(self._base_font_size)
-
-        for name, comp in self.components.items():
-            if comp.type == "external":
-                continue
-            rect = self.layout.get_node_rect(name)
-            if rect is None:
-                continue
-            color = self._node_color(name)
-
-            # Curtailment pulse
-            if name in self.curtailment_nodes:
-                pulse = int(14 * abs(np.sin(self.phase * 0.1)))
-                glow = pygame.Surface(
-                    (rect[2] + pulse * 2, rect[3] + pulse * 2), pygame.SRCALPHA
-                )
-                pygame.draw.rect(
-                    glow,
-                    (*ALARM_COLORS["curtailment"], 140),
-                    glow.get_rect(),
-                    border_radius=12,
-                )
-                self.screen.blit(glow, (rect[0] - pulse, rect[1] - pulse))
-
-            # Node body
-            pygame.draw.rect(self.screen, color, rect, border_radius=10)
-            pygame.draw.rect(self.screen, (40, 40, 40), rect, width=3, border_radius=10)
-
-            # Icon badge (scales with zoom)
-            self._draw_node_icon(comp.type, name, rect[0] + m, rect[1] + m, icon_s)
-
-            # Name text — right of icon, vertically centered with it
-            name_text = font.render(name, True, (0, 0, 0))
-            name_x = rect[0] + m + icon_s + m // 2
-            name_y = rect[1] + m + (icon_s - name_text.get_height()) // 2
-            self.screen.blit(name_text, (name_x, name_y))
-
-            # Power value — below icon, same left margin
-            actual = (
-                self.flow_states[name].actual_power if name in self.flow_states else 0.0
-            )
-            power_text = font.render(f"{actual:.1f} kW", True, (0, 0, 0))
-            power_y = rect[1] + m + icon_s + m // 2
-            self.screen.blit(power_text, (rect[0] + m, power_y))
-
-            # SOC bar for batteries — proportional to zoomed node width
-            if comp.type == "storage":
-                soc = self._extract_soc(name)
-                bar_x = rect[0] + m
-                bar_y = power_y + font.get_height() + m // 2
-                bar_w = rect[2] - 2 * m
-                bar_h = max(4, int(14 * z))
-                pygame.draw.rect(
-                    self.screen, (60, 60, 60), (bar_x, bar_y, bar_w, bar_h)
-                )
-                fill_w = int(bar_w * max(0.0, min(1.0, soc)))
-                fill_color = (255, 60, 60) if soc < 0.25 else (60, 255, 60)
-                pygame.draw.rect(self.screen, fill_color, (bar_x, bar_y, fill_w, bar_h))
-                soc_label = font.render(f"SOC {soc:.0%}", True, (0, 0, 0))
-                label_y = bar_y + bar_h + m // 3
-                self.screen.blit(soc_label, (rect[0] + m, label_y))
-
-    def _draw_node_icon(
-        self, comp_type: str, name: str, x: int, y: int, size: int
-    ) -> None:
-        """Draw a small geometric icon for the component type."""
-        cx, cy = x + size // 2, y + size // 2
-        if comp_type == "generation":
-            if "solar" in name.lower():
-                # Sun = yellow circle with rays
-                pygame.draw.circle(self.screen, (255, 220, 0), (cx, cy), size // 2 - 2)
-            else:
-                # Wind = cyan propeller-ish shape
-                pygame.draw.circle(self.screen, (0, 200, 255), (cx, cy), size // 2 - 2)
-        elif comp_type == "storage":
-            # Battery = green rounded rect
-            pygame.draw.rect(
-                self.screen,
-                (50, 220, 50),
-                (x + 2, y + 4, size - 4, size - 8),
-                border_radius=4,
-            )
-        elif comp_type == "load":
-            # Load = house shape (red triangle on rect)
-            pygame.draw.rect(
-                self.screen,
-                (255, 100, 80),
-                (x + 4, y + 8, size - 8, size - 12),
-                border_radius=3,
-            )
-        elif comp_type == "grid":
-            # Grid = purple plug-ish circle
-            pygame.draw.circle(self.screen, (180, 140, 255), (cx, cy), size // 2 - 2)
-        else:
-            pygame.draw.circle(self.screen, (200, 200, 200), (cx, cy), size // 2 - 2)
-
-    def _draw_external_badges(self) -> None:
-        """Small badges near relevant nodes showing price / weather."""
-        # Price badge near grid
-        if "grid" in [n for n, c in self.components.items() if c.type != "external"]:
-            grid_rect = self.layout.get_node_rect("grid")
-            if grid_rect:
-                badge = self.font.render(f"${self.price:.2f}", True, COLORS["price"])
-                self.screen.blit(badge, (grid_rect[0], grid_rect[1] - 26))
-
-        # Weather badge near first generation component
-        gen_names = [n for n, c in self.components.items() if c.type == "generation"]
-        if gen_names and self.weather:
-            first = gen_names[0]
-            rect = self.layout.get_node_rect(first)
-            if rect:
-                cloud = self.weather.get("cloud_cover", 0.0)
-                wind = self.weather.get("wind_speed", 0.0)
-                text = self.font.render(
-                    f"C:{cloud:.0%} W:{wind:.1f}",
-                    True,
-                    COLORS["weather"],
-                )
-                self.screen.blit(text, (rect[0], rect[1] - 26))
-
-    # ------------------------------------------------------------------
-    # Drawing helpers — screen space (HUD)
-    # ------------------------------------------------------------------
-
-    def _draw_ems_panel(self, surf_w: int, surf_h: int) -> None:
-        """Top-right corner panel showing EMS decisions (request vs actual).
-
-        Height auto-scales based on the number of controllable components
-        so it never overflows with many batteries / generators.
-        """
-        pw = 460
-        px = surf_w - pw - 20  # snap to right with padding
-        py = 20
-
-        # Count rows to compute dynamic height
-        num_controllable = sum(
-            1 for c in self.components.values() if c.type in ("generation", "storage")
-        )
-        # Title(52) + rows(28ea) + grid(28) + external(~56) + padding(32)
-        ph = 52 + (num_controllable * 28) + 28 + 56 + 32
-        ph = min(ph, surf_h - 100)  # cap so it doesn't eat the whole screen
-
-        # Panel background
-        s = pygame.Surface((pw, ph), pygame.SRCALPHA)
-        s.fill(COLORS["panel_bg"])
-        self.screen.blit(s, (px, py))
-        pygame.draw.rect(
-            self.screen,
-            COLORS["ems_border"],
-            (px, py, pw, ph),
-            width=3,
-            border_radius=8,
-        )
-
-        # Title + time of day on same line
-        title = self.title_font.render("EMS Decisions", True, COLORS["text"])
-        self.screen.blit(title, (px + 14, py + 12))
-        hour = self.time % 24
-        time_text = self.font.render(f"Hour {hour:02d}:00", True, COLORS["text_dim"])
-        self.screen.blit(time_text, (px + pw - time_text.get_width() - 14, py + 16))
-
-        y = py + 52
-        # Render controllable physical components
-        for name, comp in self.components.items():
-            if comp.type not in ("generation", "storage"):
-                continue
-            state = self.flow_states.get(name)
-            if state is None:
-                continue
-
-            req = state.requested_power
-            act = state.actual_power
-            matched = abs(req - act) < 0.5
-            color = COLORS["text"] if matched else ALARM_COLORS["curtailment"]
-            arrow = "=" if matched else "!="
-
-            line = f"{name:14} {req:7.1f} -> {act:7.1f} {arrow}"
-            text = self.font.render(line, True, color)
-            self.screen.blit(text, (px + 14, y))
-
-            # Mini gauge bar
-            self._draw_mini_gauge(px + 280, y + 2, 160, 16, req, act, comp)
-            y += 28
-
-        # The grid is the slack: it has no setpoint, only a realized flow
-        grid_act = self._to_float(self._last_output.get("grid_power", 0.0))
-        line = f"{'grid':14} {'':7}    {grid_act:7.1f}"
-        self.screen.blit(self.font.render(line, True, COLORS["text"]), (px + 14, y))
-        y += 28
-
-        # External data in panel
-        y += 8
-        price_line = f"Price: ${self.price:.3f}/kWh"
-        self.screen.blit(
-            self.font.render(price_line, True, COLORS["price"]), (px + 14, y)
-        )
-        bal_color = (50, 255, 50) if self.balance >= 0 else (255, 80, 80)
-        bal_line = f"Net: ${self.balance:,.2f}"
-        bal_text = self.font.render(bal_line, True, bal_color)
-        self.screen.blit(bal_text, (px + pw - bal_text.get_width() - 14, y))
-        y += 24
-        if self.weather:
-            w_line = (
-                f"C:{self.weather.get('cloud_cover', 0):.1f}  "
-                f"W:{self.weather.get('wind_speed', 0):.1f}"
-            )
-            self.screen.blit(
-                self.font.render(w_line, True, COLORS["weather"]), (px + 14, y)
-            )
-            y += 24
-
-    def _draw_mini_gauge(
-        self,
-        x: int,
-        y: int,
-        w: int,
-        h: int,
-        requested: float,
-        actual: float,
-        comp: Any,
-    ) -> None:
-        """Draw a tiny bidirectional gauge. Center = 0. Right = positive, Left = negative."""
-        # Determine scale
-        if getattr(comp, "type", None) == "storage":
-            max_val = max(comp.max_charge_kw, comp.max_discharge_kw)
-        elif getattr(comp, "type", None) == "grid":
-            max_val = 100.0
-        else:
-            max_val = max(abs(requested), abs(actual), 1.0)
-
-        cx = x + w // 2
-        pygame.draw.rect(self.screen, (50, 50, 60), (x, y, w, h))
-        pygame.draw.line(self.screen, (120, 120, 120), (cx, y), (cx, y + h), 1)
-
-        def _to_px(val: float) -> int:
-            return int((val / max_val) * (w // 2))
-
-        # Requested marker (thin line)
-        rpx = _to_px(requested)
-        pygame.draw.line(
-            self.screen, (255, 200, 100), (cx + rpx, y + 1), (cx + rpx, y + h - 1), 2
-        )
-        # Actual marker (filled block)
-        apx = _to_px(actual)
-        if abs(apx) >= 1:
-            color = (50, 255, 50) if abs(requested - actual) < 0.5 else (255, 80, 80)
-            rect = (min(cx, cx + apx), y + 3, abs(apx), h - 6)
-            pygame.draw.rect(self.screen, color, rect)
-
-    def _draw_legend(self, surf_w: int, surf_h: int) -> None:
-        """Top-left legend explaining wire styles. Snaps to top-left with padding."""
-        lx, ly = 20, 20
-        line_h = 22
-        rows = [
-            ("Solid line + arrows", COLORS["text"], "actual flow"),
-            ("Orange dashed line", (255, 165, 0), "EMS request (if overridden)"),
-        ]
-        w = 560
-        h = len(rows) * line_h + 32
-        s = pygame.Surface((w, h), pygame.SRCALPHA)
-        s.fill(COLORS["panel_bg"])
-        self.screen.blit(s, (lx, ly))
-        pygame.draw.rect(
-            self.screen, COLORS["ems_border"], (lx, ly, w, h), width=2, border_radius=6
-        )
-
-        title = self.font.render("Legend", True, COLORS["text"])
-        self.screen.blit(title, (lx + 10, ly + 6))
-
-        y = ly + 26
-        for label, color, desc in rows:
-            # Color swatch
-            pygame.draw.rect(
-                self.screen, color, (lx + 10, y + 4, 20, 10), border_radius=2
-            )
-            text = self.font.render(f"{label}: {desc}", True, COLORS["text"])
-            self.screen.blit(text, (lx + 36, y))
-            y += line_h
-
-    def _draw_info_overlay(self, surf_w: int, surf_h: int) -> None:
-        """Small hint text at bottom-left."""
-        hint = self.font.render(
-            "Drag (LC)  |  Scroll (Mouse Wheel)  |  Change Speed  |  Pause to inspect",
-            True,
-            COLORS["text_dim"],
-        )
-        self.screen.blit(hint, (20, surf_h - hint.get_height() - 18))
-
-    def _draw_alarm_overlays(self, surf_w: int, surf_h: int) -> None:
-        if self.blackout_flash > 0:
-            alpha = int(120 * (self.blackout_flash / 45))
-            overlay = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
-            overlay.fill((*ALARM_COLORS["blackout"], alpha))
-            self.screen.blit(overlay, (0, 0))
-            text = self.big_font.render("BLACKOUT", True, (255, 255, 255))
-            tx = (surf_w - text.get_width()) // 2
-            ty = (surf_h - text.get_height()) // 2
-            self.screen.blit(text, (tx, ty))
-
-    # ------------------------------------------------------------------
-    # Data extraction
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _to_float(value):
-        """Safely convert a scalar or 0/1-dim numpy array to float."""
-        if isinstance(value, np.ndarray):
-            return float(value.item())
-        return float(value)
-
-    def _extract_requested(
-        self, action: dict, name: str, comp: Any, out: dict
-    ) -> float:
-        """Extract the EMS-requested power/setpoint for a component."""
-        if name not in action:
-            return 0.0
-        a = action[name]
-        if comp.type == "generation":
-            intensity = self._to_float(a.get("intensity", 0.0))
-            # Clamp to [0,1] to match what the component will do
-            intensity = max(0.0, min(1.0, intensity))
-            # Get available_power from actual results to compute requested power equivalent
-            comp_results = out.get("component_results", {}).get(name, {})
-            avail = comp_results.get("available_power", 0.0)
-            return intensity * self._to_float(avail)
-        elif comp.type == "storage" or comp.type == "grid":
-            return self._to_float(a.get("p_set", 0.0))
-        return 0.0
-
-    def _extract_actual(self, out: dict, name: str, comp: Any) -> float:
-        """Extract the physically realized power for a component."""
-        if comp.type == "grid":
-            return self._to_float(out.get("grid_power", 0.0))
-        comp_results = out.get("component_results", {})
-        if name in comp_results:
-            return self._to_float(comp_results[name].get("power", 0.0))
-        return 0.0
-
-    def _extract_soc(self, name: str) -> float:
-        """Get current SOC for a battery component."""
-        comp = self.components.get(name)
-        if comp and hasattr(comp, "soc"):
-            return float(comp.soc)
-        return 0.0
-
-    def _update_external_data(self, out: dict) -> None:
-        if "price" in out:
-            self.price = self._to_float(out["price"])
-        for readings in out.get("observation", {}).values():
-            if isinstance(readings, dict) and "cloud_cover" in readings:
-                self.weather = {k: self._to_float(v) for k, v in readings.items()}
-
-    def _detect_curtailment(self, out: dict) -> set[str]:
-        curtailed: set[str] = set()
-        for name, res in out.get("component_results", {}).items():
-            if not isinstance(res, dict):
-                continue
-            comp = self.components.get(name)
-            if comp and comp.type == "generation":
-                power = res.get("power", 0.0)
-                avail = res.get("available_power", 0.0)
-                if avail > 0 and power < avail - 0.1:
-                    curtailed.add(name)
-        return curtailed
-
-    def _node_color(self, name: str) -> tuple:
-        comp = self.components[name]
-        if comp.type == "generation":
-            # Distinguish solar vs wind if possible
-            if "solar" in name.lower():
-                return COLORS["solar"]
-            if "wind" in name.lower():
-                return COLORS["wind"]
-            return COLORS["solar"]
-        return self._type_colors.get(comp.type, COLORS["bus"])
+        # Pygame's font module stays loaded: cached fonts crash after it quits
+        if self.render_mode == "human":
+            pygame.display.quit()
