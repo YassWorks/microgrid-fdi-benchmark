@@ -1,7 +1,7 @@
 \section{Controllers}
 \label{sec:controllers}
 
-We compare two controller families, each in a plain and a hardened version, and a planner with a fixed margin as a simple baseline between the two. All receive the same observation, set one power value per battery and are judged on the same cost.
+We compare two controller families, each in a plain and a hardened version, and a planner with a fixed margin as a simple baseline between the two. A self-consumption rule, which charges the reported surplus and discharges into the reported deficit, serves as a reference without model or training. All receive the same observation, set one power value per battery and are judged on the same cost.
 
 \subsection{Model Predictive Control (MPC)}
 
