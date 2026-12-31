@@ -180,14 +180,14 @@ def _train(
         model.set_random_seed(seed + model.num_timesteps)
         if check.keep_best:
             # Old transitions belong to another budget, so collect new ones first.
-            model.learning_starts = model.num_timesteps + 2_000
+            model.learning_starts = 2_000
         else:
             model.load_replay_buffer(f"{init}_replay.pkl")
 
     model.learn(
         total_timesteps=timesteps,
         log_interval=20,
-        reset_num_timesteps=init is None,
+        reset_num_timesteps=init is None or check.keep_best,
         callback=check,
     )
 

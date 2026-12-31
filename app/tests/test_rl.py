@@ -144,4 +144,4 @@ def test_attacker_continues_from_a_saved_attacker(config, tmp_path, monkeypatch)
         config, victim, 0.1, second, 60, seed=0, init=first, validate_every=30
     )
     with open(f"{second}_curve.csv", encoding="utf-8") as f:
-        assert [int(r["timesteps"]) for r in csv.DictReader(f)] == [90, 120]
+        assert [int(r["timesteps"]) for r in csv.DictReader(f)] == [30, 60]
