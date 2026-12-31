@@ -1,7 +1,7 @@
 \section{Controllers}
 \label{sec:controllers}
 
-We compare two controller families, each in a plain and a hardened version. All four receive the same observation, set one power value per battery and are judged on the same cost.
+We compare two controller families, each in a plain and a hardened version, and a planner with a fixed margin as a simple baseline between the two. All receive the same observation, set one power value per battery and are judged on the same cost.
 
 \subsection{Model Predictive Control (MPC)}
 
@@ -13,6 +13,10 @@ The optimization-based controller follows the standard receding-horizon scheme f
 & e_{j,k+1} = e_{j,k} + \eta\,c_{j,k} - d_{j,k}/\eta , \quad e_{j,0}=s_j E_j , \nonumber
 \end{align}
 with bounds on charge $c_{j,k}$, discharge $d_{j,k}$, import $g^+_k$, export $g^-_k$, curtailment $w_k\le\hat P_k$ and stored energy $e_{j,k}$. The terminal value $\lambda=0.16\,\$/\mathrm{kWh}$ prices the energy left at the end of the horizon, and the planner keeps a numerical margin of $0.05\kw$ below the import limit. The LP has 336 variables and at most 120 constraints and is solved with the open-source solver HiGHS~\cite{huangfu2018parallelizing}.
+
+\subsection{MPC With a Fixed Margin}
+
+The simplest protection an operator can add to~\eqref{eq:lp} is headroom: the planner assumes an import limit that is $20\kw$ lower than the real one and is otherwise unchanged. We chose the margin among $10$, $20$, $30$, $40$ and $50\kw$ on validation weeks that are used for no result in this paper, as the one with the lowest mean total cost over four cases: no attack, noise, and both constant biases at $\eps=0.1$. It is the baseline that a robust formulation has to beat.
 
 \subsection{Robust MPC}
 
@@ -27,7 +31,7 @@ If the requirement cannot be met in the current hour ($z_0>0$), the shortfall is
 
 \subsection{Reinforcement Learning (RL)}
 
-The learning-based controller is a Soft Actor-Critic (SAC) agent~\cite{haarnoja2018soft} trained with Stable-Baselines3~\cite{raffin2021stable} in a Gymnasium environment~\cite{towers2024gymnasium}. Its input is the observation vector and its output is one value in $[-1,1]$ per battery, scaled to the charge or discharge limit. The reward is $-C_t$. It receives no forecast and no model: it has to learn the daily patterns, the persistence of the disturbances and the import limit from interaction. Actor and critics are multilayer perceptrons with two hidden layers of 256 units; observations and rewards are normalised with running statistics. Training uses one-week episodes with a random initial SoC, and the policy acts deterministically at test time.
+The learning-based controller is a Soft Actor-Critic (SAC) agent~\cite{haarnoja2018soft} trained with Stable-Baselines3~\cite{raffin2021stable} in a Gymnasium environment~\cite{towers2024gymnasium}. Its input is the observation vector and its output is one value in $[-1,1]$ per battery, scaled to the charge or discharge limit. The reward is $-(C_t-C^0_t)$, where $C^0_t$ is the cost of the same hour with idle batteries. $C^0_t$ does not depend on the action, so it leaves the best policy unchanged and only removes the part of the cost that weather and demand decide. The agent receives no forecast and no model: it has to learn the daily patterns, the persistence of the disturbances and the import limit from interaction. Actor and critics are multilayer perceptrons with two hidden layers of 256 units; observations and rewards are normalised with running statistics. Training uses one-week episodes with a random initial SoC, and the policy acts deterministically at test time.
 
 \subsection{Adversarially Trained RL}
 

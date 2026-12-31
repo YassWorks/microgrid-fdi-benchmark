@@ -15,7 +15,9 @@ We consider a grid-connected microgrid on a single bus with hourly dispatch, the
 P^{\mathrm{gen}}_t + \textstyle\sum_j b_{j,t} + g_t + u_t = L_t ,
 \label{eq:balance}
 \end{equation}
-where $P^{\mathrm{gen}}_t$ is the renewable output after curtailment, $b_{j,t}$ is the power of battery $j$ (positive when discharging), $g_t\in[-\overline{G},\overline{G}]$ is the grid exchange (positive when importing), $L_t$ is the total load and $u_t\ge 0$ is the unserved load. The controller commits the battery setpoints for the hour and the grid acts as the slack. A deficit beyond the import limit is shed ($u_t>0$), and a surplus beyond the export limit is curtailed.
+where $P^{\mathrm{gen}}_t$ is the renewable output after curtailment, $b_{j,t}$ is the power of battery $j$ (positive when discharging), $g_t\in[-\overline{G},\overline{G}]$ is the grid exchange (positive when importing), $L_t$ is the total load and $u_t\ge 0$ is the unserved load. The controller commits the battery setpoints for the hour and the grid acts as the slack. A surplus beyond the export limit is curtailed.
+
+A deficit beyond the import limit first triggers a charge interlock: a local protection, outside the reach of the controller and of the attacker, that cuts the charging power of all batteries in proportion until the deficit is covered or no battery charges. Only the remaining deficit is shed ($u_t>0$). The interlock never discharges a battery. Without it, batteries could keep charging while loads are disconnected. As an extra check, Section~\ref{sec:results} also reports a plant with a \emph{backup}, which discharges the batteries to cover what the interlock leaves.
 
 Each battery $j$ has capacity $E_j$, a charge and a discharge power limit, an efficiency of $\eta=0.95$ in each direction, and a state of charge (SoC) $s_{j,t}$; discharging stops at $0.2$ and charging at $0.999$:
 \begin{equation}

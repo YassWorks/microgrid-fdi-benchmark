@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this benchmark, please cite it as below."
-title: "Optimization versus Reinforcement Learning for Microgrid Energy Management under Learned False Data Injection: A Matched Benchmark"
+title: "Optimization versus Reinforcement Learning for Microgrid Energy Management under Learned False Data Injection: A Shared Benchmark"
 type: software
 authors:
   - family-names: Kallel

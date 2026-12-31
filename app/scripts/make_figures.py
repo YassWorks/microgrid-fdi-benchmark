@@ -6,7 +6,7 @@ Build the paper's tables, figures and number macros from saved benchmark results
 Naming conventions read from `episodes.csv`:
 - controllers: names from `config.yml`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
 - attacks: `none`, `noise`, `bias_optimistic`, `bias_pessimistic`,
-  `models/atk_<controller>_e<budget in %>_r<run>`, and `models/atk_rl_pre_s<seed>`
+  `models/atk_<controller>_r<run>`, and `models/atk_rl_pre_s<seed>`
   from the adversarial training
 
 Intervals are 95% bootstrap intervals over episode seeds and, for the SAC
@@ -82,7 +82,7 @@ def training_seed(name: str) -> int | None:
 def attack_victim(attack: str) -> str | None:
     """Controller a learned attacker was trained against, or None for scripted attacks."""
     name = Path(attack).name
-    match = re.match(r"atk_(.+)_e\d+_r\d+$", name) or re.match(r"atk_(.+)$", name)
+    match = re.match(r"atk_(.+)_r\d+$", name) or re.match(r"atk_(.+)$", name)
     return match.group(1) if match else None
 
 

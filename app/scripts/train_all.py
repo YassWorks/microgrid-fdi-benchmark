@@ -25,7 +25,12 @@ SHARED_STEPS = 400_000
 CONTINUED_STEPS = 200_000
 ATTACKER_STEPS = 100_000
 PART_STEPS = 100_000
-ATTACKERS_PER_BUDGET = 2
+ATTACKERS_PER_CONTROLLER = 3
+# Attackers train at the largest tested budget and are evaluated at all of them.
+# Against the plain MPC at a 10% budget, one trained at 20% did more damage on
+# the validation weeks ($32 per day) than one trained at 10% from scratch ($17)
+# or continued at 10% from the 20% one ($20).
+ATTACKER_EPSILON = 0.2
 PLANNERS = ("mpc", "mpc_robust", "mpc_headroom_20")
 
 
@@ -40,8 +45,8 @@ class Job:
         return MODELS / f"{self.name}.done"
 
 
-def _attacker(name: str, victim: str, epsilon: float, seed: int, needs=()) -> Job:
-    options = {"--victim": victim, "--epsilon": epsilon, "--seed": seed}
+def _attacker(name: str, victim: str, seed: int, needs=()) -> Job:
+    options = {"--victim": victim, "--epsilon": ATTACKER_EPSILON, "--seed": seed}
     args = [str(x) for pair in options.items() for x in pair]
     return Job(
         name,
@@ -69,14 +74,14 @@ def _controller(
 def build_jobs() -> list[Job]:
     """
     Controllers first, because the attackers against them have to wait. Every
-    controller then faces the same number of attackers at every budget.
+    controller then gets the same number of attackers, trained equally long.
     """
     jobs = []
     for s in POLICY_SEEDS:
         pre, attacker = f"rl_pre_s{s}", f"atk_rl_pre_s{s}"
         pool = ["--epsilon", "0.1", "--attackers", f"models/{attacker}"]
         jobs += _controller(pre, s, SHARED_STEPS)
-        jobs.append(_attacker(attacker, f"models/{pre}", 0.1, s, [pre]))
+        jobs.append(_attacker(attacker, f"models/{pre}", s, [pre]))
         jobs += _controller(f"rl_s{s}", s, CONTINUED_STEPS, pre)
         jobs += _controller(f"rl_adv_s{s}", s, CONTINUED_STEPS, pre, pool, [attacker])
     victims = [(planner, planner, []) for planner in PLANNERS]
@@ -85,11 +90,9 @@ def build_jobs() -> list[Job]:
         for family in ("rl", "rl_adv")
         for s in POLICY_SEEDS
     ]
-    for run in range(ATTACKERS_PER_BUDGET):
+    for run in range(ATTACKERS_PER_CONTROLLER):
         for name, victim, needs in victims:
-            for epsilon in (0.1, 0.2):
-                out = f"atk_{name}_e{round(100 * epsilon)}_r{run}"
-                jobs.append(_attacker(out, victim, epsilon, run, needs))
+            jobs.append(_attacker(f"atk_{name}_r{run}", victim, run, needs))
     return jobs
 
 

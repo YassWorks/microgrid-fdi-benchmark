@@ -5,7 +5,7 @@
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](pyproject.toml)
 [![Release](https://img.shields.io/badge/release-v1.0.0-blue.svg)](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0)
 
-A matched benchmark for one question: when a learned attacker falsifies the sensor readings of a microgrid energy management system (EMS), how do an optimization-based controller and a reinforcement learning controller compare, plain and hardened?
+A shared benchmark for one question: when a learned attacker falsifies the sensor readings of a microgrid energy management system (EMS), how do an optimization-based controller and a reinforcement learning controller compare, plain and hardened?
 
 - One simulated microgrid, one cost function, one observation and one attack budget for every controller.
 - Four controllers: MPC (24-hour linear program), robust MPC (worst-case constraints), SAC, adversarially trained SAC.
