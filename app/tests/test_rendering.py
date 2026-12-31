@@ -356,6 +356,7 @@ def test_shed_load_pauses_only_when_asked(window, stop):
     renderer = window.renderer
     renderer.playback.stop_on_shed = stop
     window.system.max_import_kw = 0.0
+    window.system.charge_interlock = False  # so that charging overloads the grid
     renderer.playback.step_requested = True  # let the paused window return
     window.step(max_import(window))
     assert renderer.snapshot.unserved > 0
