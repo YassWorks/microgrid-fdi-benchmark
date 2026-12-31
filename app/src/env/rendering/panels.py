@@ -56,9 +56,10 @@ def draw_header(
 ) -> None:
     px, area = layout.px, layout.header
     y1, y2 = area.y + px(15), area.y + px(38)
-    draw_text(surface, "Microgrid", (area.x, y1), px(20), theme.text, bold=True)
-    left = area.x + text_width("Microgrid", px(20), True)
+    title = "Microgrid"
+    left = area.x + text_width(title, px(20), True)
     if snapshot is None:
+        draw_text(surface, title, (area.x, y1), px(20), theme.text, bold=True)
         draw_text(surface, caption, (area.x, y2), px(13), theme.muted)
         return
 
@@ -101,6 +102,9 @@ def draw_header(
     while tiles and sum(widths) > room:
         tiles.pop()
         widths.pop()
+    if not tiles:
+        title = clock(snapshot.hour)  # narrow windows still show the hour
+    draw_text(surface, title, (area.x, y1), px(20), theme.text, bold=True)
     x = chip.left - px(6) - sum(widths)
     draw_text(
         surface,
@@ -344,8 +348,9 @@ def draw_history(
 
         for i, s in enumerate(history):
             if s.unserved > IDLE_KW:
-                w = max(2, round(step))
-                bar = Rect(plot.x + round(xs[i]) - w // 2, plot.y, w, plot.h)
+                # Both edges are rounded the same way, so neighbors leave no seam
+                x, end = round(xs[i] - step / 2), round(xs[i] + step / 2)
+                bar = Rect(plot.x + x, plot.y, max(2, end - x), plot.h)
                 surface.fill(mix(theme.surface, theme.critical, 0.4), bar.clip(plot))
         for values, base, color, line in series:
             points = [(x, to_y(v)) for x, v in zip(xs, values, strict=True)]

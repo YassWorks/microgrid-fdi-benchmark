@@ -104,11 +104,15 @@ def draw_controls(
     surface.blit(glyph, glyph.get_rect(center=rect.center))
     x = rect.right + px(16)
 
-    # Speed: one segmented control
-    segment = px(52)
-    strip = Rect(x, y, segment * len(playback.LABELS), h)
-    rounded_rect(surface, strip, px(9), theme.surface, theme.border)
-    for i, text in enumerate(playback.LABELS):
+    # Speed: one segmented control, narrower in narrow windows. Below the width
+    # its labels need, the number keys still set the speed.
+    segment = min(px(52), (area.right - x) // len(playback.LABELS))
+    labels = playback.LABELS if segment >= px(42) else ()
+    label_size = size if segment >= px(52) else px(12)
+    strip = Rect(x, y, segment * len(labels), h)
+    if labels:
+        rounded_rect(surface, strip, px(9), theme.surface, theme.border)
+    for i, text in enumerate(labels):
         cell = Rect(x + i * segment, y, segment, h).inflate(-px(6), -px(6))
         selected = i == playback.speed
         if selected or (mouse is not None and cell.collidepoint(mouse)):
@@ -117,7 +121,7 @@ def draw_controls(
             surface,
             text,
             cell.center,
-            size,
+            label_size,
             theme.text if selected else theme.muted,
             bold=selected,
             align="center",

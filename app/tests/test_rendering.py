@@ -20,10 +20,12 @@ from app.src.env.rendering.layout import compute_layout
 from app.src.env.rendering.palette import DARK, THEMES, contrast, ink_on
 from app.src.env.rendering.panels import status
 from app.src.env.rendering.snapshot import build_snapshot
-from app.src.env.rendering.widgets import Playback
+from app.src.env.rendering.widgets import Playback, draw_controls
 from app.src.factory import build_attacker, build_env, describe_run
 
 SIZES = [(1500, 900), (900, 1000), (1000, 640), (640, 560), (2560, 1440)]
+UPRIGHT = [(1080, 1920), (1440, 2560), (1200, 1600), (768, 1024), (540, 960)]
+SIZES += [*UPRIGHT, (390, 844), (360, 640)]
 
 
 def max_import(env) -> dict:
@@ -189,11 +191,36 @@ def test_everything_fits_without_overlap(make_env, size):
     window = pygame.Rect((0, 0), size)
     layout = compute_layout(size)
     geometry = compute_geometry(layout, env.renderer.snapshot.devices)
-    rects = [rect for _, rect in geometry.cards] + [geometry.bus, *layout.panels]
+    rects = [rect for _, rect in geometry.cards] + [geometry.bus]
+    rects += layout.panels.values()
     rects += [layout.header, layout.footer]
     for i, rect in enumerate(rects):
         assert window.contains(rect)
         assert rect.collidelist(rects[i + 1 :]) == -1
+
+
+@pytest.mark.parametrize("size", UPRIGHT)
+def test_upright_window_is_filled_with_every_panel(make_env, size):
+    env = make_env()
+    env.step({})
+    layout = compute_layout(size)
+    assert set(layout.panels) == {"sensors", "costs", "history"}
+    geometry = compute_geometry(layout, env.renderer.snapshot.devices)
+    cards = [rect for _, rect in geometry.cards]
+    blank = layout.diagram.h - (
+        max(r.bottom for r in cards) - min(r.top for r in cards)
+    )
+    assert blank <= 0.05 * size[1]
+    assert layout.panels["history"].bottom == layout.footer.top - layout.px(12)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_controls_stay_inside_the_window(size):
+    layout = compute_layout(size)
+    surface = pygame.Surface(size)
+    targets = draw_controls(surface, layout, DARK, Playback(), None)
+    assert all(layout.footer.contains(rect) for rect, _ in targets)
+    assert "speed:5" in [command for _, command in targets]
 
 
 def test_narrow_window_merges_devices_and_keeps_the_total(make_env):

@@ -92,7 +92,7 @@ A nested dict of readings, each a float32 array of shape (1,):
 | Pause when load is shed (on by default) | S |
 | Dark or light theme | T |
 
-The window can be resized. Tall windows move the panels under the diagram, small ones hide them, and when the cards get too narrow the devices of a kind are merged into one card. Hovering a device, a strip or the history shows the exact values.
+The window can be resized. On upright screens the panels stack under the diagram and use the full height. Windows that are too small leave out the panels that don't fit. When the cards get too narrow the devices of a kind are merged into one card. Hovering a device, a strip or the history shows the exact values.
 
 `MicrogridEnv(render_mode="rgb_array")` gives the same picture as an array from `env.render()`, without a window.
 

@@ -352,14 +352,20 @@ def draw_bus(
 
     middle = (top.bottom + bottom.top) // 2
     ticks = tick_count(scale_kw)
+    # On a narrow bus, the end of the scale matters more than the ticks before it
+    last_w = text_width(f"{scale_kw:.0f} kW", px(11))
+    free_until = x0 + width - last_w - px(8)
     for i in range(ticks + 1):
         x = x0 + round(width * i / ticks)
         surface.fill(theme.border, (x, top.top, 1, top.h))
         surface.fill(theme.border, (x, bottom.top, 1, bottom.h))
         align = "left" if i == 0 else "right" if i == ticks else "center"
+        text = f"{scale_kw * i / ticks:.0f}" + (" kW" if i == ticks else "")
+        if 0 < i < ticks and x + text_width(text, px(11)) / 2 > free_until:
+            continue
         draw_text(
             surface,
-            f"{scale_kw * i / ticks:.0f}" + (" kW" if i == ticks else ""),
+            text,
             (x, middle),
             px(11),
             theme.muted,
@@ -408,9 +414,8 @@ def _draw_charging_cut(
     color = theme.kinds["battery"]
     pale = mix(theme.surface, color, 0.15)
     hatched_rect(surface, rect, px(10), mix(theme.surface, color, 0.5), pale)
-    _label_beside(
-        surface, layout, theme, rect, strip, f"Charging cut  {cut:.1f}", theme.warning
-    )
+    texts = (f"Charging cut  {cut:.1f}", f"Cut  {cut:.0f}")
+    _label_beside(surface, layout, theme, rect, strip, texts, theme.warning)
     return rect, [
         "Charging cut by the protection",
         f"{cut:.1f} kW, to avoid shedding load",
@@ -435,13 +440,19 @@ def _label_beside(
     theme: Theme,
     rect: Rect,
     strip: Rect,
-    text: str,
+    texts: tuple[str, str],
     color: Color,
 ) -> None:
-    """Label right of the last segment, or on a plate over its end when that is too tight."""
+    """
+    Label right of the last segment, or on a plate over its end when that is
+    too tight. ``texts`` holds the full label and a short one for narrow windows.
+    """
     px = layout.px
-    w = text_width(text, px(13), True)
     x = rect.right + px(10)
+    text = texts[0]
+    if x + text_width(text, px(13), True) > strip.right:
+        text = texts[1]
+    w = text_width(text, px(13), True)
     if x + w <= strip.right:
         # Clear the scale line behind the label
         surface.fill(theme.surface, (x - px(4), rect.y, w + px(8), rect.h))
@@ -489,6 +500,5 @@ def _draw_segment(
             return
     # Missing power is the last segment, so its label can go next to it
     if kind == "unserved":
-        _label_beside(
-            surface, layout, theme, rect, strip, f"{name}  {value:.1f}", theme.critical
-        )
+        texts = (f"{name}  {value:.1f}", f"Shed  {value:.0f}")
+        _label_beside(surface, layout, theme, rect, strip, texts, theme.critical)

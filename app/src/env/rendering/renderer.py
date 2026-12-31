@@ -266,11 +266,15 @@ class MicrogridRenderer:
                 theme.muted,
                 align="center",
             )
-        if layout.panels:
-            sensors, costs, recent = layout.panels
-            draw_sensors(surface, layout, theme, sensors, snapshot)
-            draw_costs(surface, layout, theme, costs, snapshot)
-            self._tooltips += draw_history(surface, layout, theme, recent, self.history)
+        panels = layout.panels
+        if "sensors" in panels:
+            draw_sensors(surface, layout, theme, panels["sensors"], snapshot)
+        if "costs" in panels:
+            draw_costs(surface, layout, theme, panels["costs"], snapshot)
+        if "history" in panels:
+            self._tooltips += draw_history(
+                surface, layout, theme, panels["history"], self.history
+            )
         self._static = surface
 
     def _targets_kw(self) -> dict[str, float]:
