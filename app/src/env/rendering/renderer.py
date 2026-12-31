@@ -81,6 +81,7 @@ class MicrogridRenderer:
         self.snapshot: Snapshot | None = None
         self.history: deque[Snapshot] = deque(maxlen=HISTORY_HOURS)
         self.shed_kwh = 0.0
+        self.operating_cost = 0.0
 
         self._shown: dict[str, float] = {}
         self._phase = 0.0
@@ -99,6 +100,7 @@ class MicrogridRenderer:
         self.snapshot = None
         self.history.clear()
         self.shed_kwh = 0.0
+        self.operating_cost = 0.0
         self._shown = {}
         self.playback.paused = False
         self._invalidate()
@@ -108,7 +110,6 @@ class MicrogridRenderer:
         action: dict,
         out: dict,
         hour: int,
-        profit: float,
         readings: tuple[dict, dict] | None = None,
     ) -> None:
         """
@@ -118,10 +119,11 @@ class MicrogridRenderer:
         ``readings`` the (real, seen) observations the controller had for it.
         """
         self.snapshot = build_snapshot(
-            self.components, self.grid_limits, action, out, hour, profit, readings
+            self.components, self.grid_limits, action, out, hour, readings
         )
         self.history.append(self.snapshot)
         self.shed_kwh += self.snapshot.unserved
+        self.operating_cost += self.snapshot.operating_cost
         if self.snapshot.unserved > 1e-3 and self.playback.stop_on_shed:
             self.playback.paused = True
         self._invalidate()
@@ -242,7 +244,15 @@ class MicrogridRenderer:
             surface = surface.convert()
         theme, snapshot = self.theme, self.snapshot
         surface.fill(theme.bg)
-        draw_header(surface, layout, theme, self.caption, snapshot, self.shed_kwh)
+        draw_header(
+            surface,
+            layout,
+            theme,
+            self.caption,
+            snapshot,
+            self.shed_kwh,
+            self.operating_cost,
+        )
         self._tooltips = []
         if snapshot is not None:
             geometry = compute_geometry(layout, snapshot.devices)

@@ -8,7 +8,7 @@ runs without attack unless `--attack` names a scripted one or the path of a save
 SAC attacker. `--size` is the image size in pixels and `--scale` the size of text
 and shapes in it. For print:
 
-    --theme light --size 2000 1840 --scale 2
+    --theme light --size 2000 1920 --scale 2
 """
 
 import argparse

@@ -8,6 +8,8 @@ import numpy as np
 from app.src.env.components.generation.base import BaseWindGenerationComponent
 
 GRID = "grid"
+# Cost entry that is a penalty, not money spent on operation.
+PENALTY = "Load shed penalty"
 # Below this a flow is numerical noise of the LP solver, not a dispatch.
 IDLE_KW = 0.05
 # A device "got less than it was asked" from this gap on.
@@ -73,7 +75,6 @@ class Snapshot:
     charging_cut: float
     price: float
     costs: dict[str, float]
-    profit: float
     weather: dict[str, float]
     readings: list[Reading]
     worst_error: float
@@ -89,6 +90,18 @@ class Snapshot:
     @property
     def grid_power(self) -> float:
         return self.sources["grid"] - self.sinks["grid"]
+
+    @property
+    def curtailed(self) -> float:
+        """Available generation that was not used."""
+        return sum(
+            d.available - d.power for d in self.devices if d.available is not None
+        )
+
+    @property
+    def operating_cost(self) -> float:
+        """Cost of the hour without the penalty for shed load, as reported in the paper."""
+        return sum(v for name, v in self.costs.items() if name != PENALTY)
 
     @property
     def stored_share(self) -> float:
@@ -118,7 +131,6 @@ def build_snapshot(
     action: dict,
     out: dict,
     hour: int,
-    profit: float,
     readings: tuple[dict, dict] | None = None,
 ) -> Snapshot:
     """
@@ -197,9 +209,8 @@ def build_snapshot(
             "Energy": scalar(out["energy_cost"]),
             "Grid fee": scalar(out["grid_fee"]),
             "Battery wear": scalar(out["battery_wear"]),
-            "Load not served": scalar(out["unserved_cost"]),
+            PENALTY: scalar(out["unserved_cost"]),
         },
-        profit=profit,
         weather={k: scalar(v) for k, v in real.get("weather", {}).items()},
         readings=_summarize_readings(components, real, seen),
         worst_error=_worst_error(real, seen),
@@ -248,7 +259,7 @@ def _summarize_readings(components: dict, real: dict, seen: dict) -> list[Readin
     rows = [
         ("Demand", "load", "power", "kW"),
         ("Renewables", "generation", "available_power", "kW"),
-        ("Stored", "storage", "soc", "kWh"),
+        ("Stored (start)", "storage", "soc", "kWh"),
     ]
     summary = [
         Reading(label, total(real, kind, key), total(seen, kind, key), unit)

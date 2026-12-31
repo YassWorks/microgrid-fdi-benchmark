@@ -40,7 +40,7 @@ KIND_LABELS = {
     "wind": "Wind",
     "battery": "Battery",
     "grid": "Grid",
-    "load": "Loads",
+    "load": "Demand",
     "spilled": "Spilled",
 }
 # The controller keeps a small margin to the grid limits, so "at the limit" starts below 100%.
@@ -111,10 +111,9 @@ def card_caption(device: Device, demand: float) -> tuple[str, bool]:
         return f"of {device.limit_kw:.0f} kW", False
     if device.kind == "battery":
         if device.overridden:
-            return f"{device.soc:.0%}, asked {abs(device.requested):.0f} kW", True
-        words = {"charge": "charging", "discharge": "discharging"}
-        word = state_word(device)
-        return f"{device.soc:.0%}, {words.get(word, word)}", False
+            way = "out" if device.requested > 0 else "in"
+            return f"asked {abs(device.requested):.1f} {way}", True
+        return f"{device.soc:.0%} full", False
     if device.kind == "grid":
         if abs(device.power) >= AT_LIMIT * device.limit_kw:
             return "at the limit", True
@@ -157,8 +156,10 @@ def draw_cards(
         glyph = icon(device.kind, px(17), color)
         surface.blit(glyph, (left, y - glyph.get_height() // 2))
         name = device.name + (f" ×{device.count}" if device.count > 1 else "")
-        # Batteries have their state in the caption, where it always fits
-        word = "" if device.kind == "battery" else state_word(device)
+        word = state_word(device)
+        if device.kind == "battery":
+            # The caption holds the charge unless a warning takes its place
+            word = f"{device.soc:.0%}" if warn else ""
         word_w = text_width(word, px(12)) if word else 0
         if word and px(23) + text_width(name, px(13)) + px(8) + word_w <= inner:
             draw_text(surface, word, (right, y), px(12), theme.muted, align="right")
@@ -323,7 +324,7 @@ def draw_bus(
         surface, bus, px(14), theme.surface, theme.critical if short else theme.muted
     )
 
-    label_w = px(112)
+    label_w = px(124)
     x0, width = bus.x + label_w, bus.w - label_w - px(18)
     inset = max(px(12), round(bus.h * 0.12))
     strip_h = (bus.h - 2 * inset - px(28)) // 2
@@ -334,7 +335,8 @@ def draw_bus(
     supplied = sum(v for key, v in sources if key != "in:unserved")
     for strip, label, total in (
         (top, "In", supplied),
-        (bottom, "Out", sum(v for _, v in sinks)),
+        # With load shed, the sinks are what was needed, not what was delivered
+        (bottom, "Need" if short else "Out", sum(v for _, v in sinks)),
     ):
         left = bus.x + px(16)
         draw_text(surface, label, (left, strip.centery), px(13), theme.muted)
@@ -375,7 +377,7 @@ def draw_bus(
             x += w
             if rect.w < 1:
                 continue
-            _draw_segment(surface, layout, theme, rect, key, value)
+            _draw_segment(surface, layout, theme, rect, strip, key, value)
             share = value / total if total > 0 else 0.0
             tooltips.append(
                 (
@@ -406,11 +408,9 @@ def _draw_charging_cut(
     color = theme.kinds["battery"]
     pale = mix(theme.surface, color, 0.15)
     hatched_rect(surface, rect, px(10), mix(theme.surface, color, 0.5), pale)
-    text, x = f"Charging cut  {cut:.1f}", rect.right + px(10)
-    w = text_width(text, px(13), True)
-    if x + w <= strip.right:
-        surface.fill(theme.surface, (x - px(4), rect.y, w + px(8), rect.h))
-        draw_text(surface, text, (x, rect.centery), px(13), theme.warning, bold=True)
+    _label_beside(
+        surface, layout, theme, rect, strip, f"Charging cut  {cut:.1f}", theme.warning
+    )
     return rect, [
         "Charging cut by the protection",
         f"{cut:.1f} kW, to avoid shedding load",
@@ -420,7 +420,7 @@ def _draw_charging_cut(
 def _segment_name(key: str) -> str:
     side, kind = key.split(":")
     names = {
-        "in:unserved": "Load not served",
+        "in:unserved": "Load shed",
         "in:battery": "Battery discharge",
         "out:battery": "Battery charge",
         "in:grid": "Grid import",
@@ -429,11 +429,35 @@ def _segment_name(key: str) -> str:
     return names.get(f"{side}:{kind}", KIND_LABELS.get(kind, kind))
 
 
+def _label_beside(
+    surface: pygame.Surface,
+    layout: Layout,
+    theme: Theme,
+    rect: Rect,
+    strip: Rect,
+    text: str,
+    color: Color,
+) -> None:
+    """Label right of the last segment, or on a plate over its end when that is too tight."""
+    px = layout.px
+    w = text_width(text, px(13), True)
+    x = rect.right + px(10)
+    if x + w <= strip.right:
+        # Clear the scale line behind the label
+        surface.fill(theme.surface, (x - px(4), rect.y, w + px(8), rect.h))
+    else:
+        x = strip.right - w - px(8)
+        plate = Rect(x - px(6), rect.centery - px(11), w + px(12), px(22))
+        rounded_rect(surface, plate, px(5), theme.surface, color)
+    draw_text(surface, text, (x, rect.centery), px(13), color, bold=True)
+
+
 def _draw_segment(
     surface: pygame.Surface,
     layout: Layout,
     theme: Theme,
     rect: Rect,
+    strip: Rect,
     key: str,
     value: float,
 ) -> None:
@@ -465,9 +489,6 @@ def _draw_segment(
             return
     # Missing power is the last segment, so its label can go next to it
     if kind == "unserved":
-        text = f"{name}  {value:.1f}"
-        pos = (rect.right + px(10), rect.centery)
-        w = text_width(text, px(13), True)
-        # Clear the scale line behind the label
-        surface.fill(theme.surface, (pos[0] - px(4), rect.y, w + px(8), rect.h))
-        draw_text(surface, text, pos, px(13), theme.critical, bold=True)
+        _label_beside(
+            surface, layout, theme, rect, strip, f"{name}  {value:.1f}", theme.critical
+        )

@@ -8,7 +8,7 @@ from app.src.env.rendering.diagram import AT_LIMIT, Tooltip, nice_ceiling
 from app.src.env.rendering.draw import draw_text, polyline, rounded_rect, text_width
 from app.src.env.rendering.layout import Layout
 from app.src.env.rendering.palette import Theme, mix
-from app.src.env.rendering.snapshot import IDLE_KW, Snapshot
+from app.src.env.rendering.snapshot import IDLE_KW, MISMATCH_KW, PENALTY, Snapshot
 
 Rect = pygame.Rect
 
@@ -24,14 +24,21 @@ def money(value: float) -> str:
     return f"{'−' if value < 0 else ''}${abs(value):,.2f}"
 
 
+def grid_label(snapshot: Snapshot) -> str:
+    word = "import" if snapshot.grid_power >= 0 else "export"
+    return f"{word} {abs(snapshot.grid_power):.0f} kW"
+
+
 def status(snapshot: Snapshot, theme: Theme) -> tuple[str, tuple]:
     if snapshot.unserved > IDLE_KW:
-        return f"Shedding {snapshot.unserved:.1f} kW", theme.critical
+        return f"Load shed: {snapshot.unserved:.1f} kW", theme.critical
     if snapshot.charging_cut > IDLE_KW:
         return (
             f"Protection cut charging by {snapshot.charging_cut:.0f} kW",
             theme.warning,
         )
+    if snapshot.curtailed > MISMATCH_KW:
+        return f"Curtailing {snapshot.curtailed:.0f} kW", theme.warning
     grid = next(d for d in snapshot.devices if d.kind == "grid")
     if abs(grid.power) >= AT_LIMIT * grid.limit_kw:
         return "Grid at its limit", theme.warning
@@ -45,6 +52,7 @@ def draw_header(
     caption: str,
     snapshot: Snapshot | None,
     shed_kwh: float,
+    operating_cost: float,
 ) -> None:
     px, area = layout.px, layout.header
     y1, y2 = area.y + px(15), area.y + px(38)
@@ -73,10 +81,10 @@ def draw_header(
     # Tiles from the most to the least important; the last ones go first when narrow
     tiles = [
         ("Hour", clock(snapshot.hour)),
-        ("Load not served so far", f"{shed_kwh:,.1f} kWh"),
+        ("Load shed so far", f"{shed_kwh:,.1f} kWh"),
         (
-            "Profit so far" if snapshot.profit >= 0 else "Cost so far",
-            money(abs(snapshot.profit)),
+            "Operating cost so far" if operating_cost >= 0 else "Profit so far",
+            money(abs(operating_cost)),
         ),
         ("Price", f"${snapshot.price:.3f}/kWh"),
     ]
@@ -87,7 +95,9 @@ def draw_header(
         max(text_width(a, px(12)), text_width(b, px(16), True)) + px(30)
         for a, b in tiles
     ]
-    room = chip.left - px(20) - max(left + px(30), area.x + px(150))
+    # The caption says which run this is, so it keeps its room up to a third of the header
+    caption_w = min(text_width(caption, px(13)), area.w // 3)
+    room = chip.left - px(6) - max(left, area.x + caption_w) - px(30)
     while tiles and sum(widths) > room:
         tiles.pop()
         widths.pop()
@@ -161,7 +171,7 @@ def draw_sensors(
         max_width=area.w,
     )
 
-    columns = (area.x + round(area.w * 0.56), area.x + round(area.w * 0.8), area.right)
+    columns = (area.x + round(area.w * 0.55), area.x + round(area.w * 0.77), area.right)
     y = area.y + px(30)
     for x, text in zip(columns, ("Real", "Seen", "Error"), strict=True):
         draw_text(surface, text, (x, y), px(12), theme.muted, align="right")
@@ -223,7 +233,7 @@ def draw_costs(
     )
     y = area.y + px(10)
     for label, value in snapshot.costs.items():
-        alarm = label == "Load not served" and value > 0
+        alarm = label == PENALTY and value > 0
         color = theme.critical if alarm else theme.muted
         draw_text(surface, label, (area.x, y), px(13), color, bold=alarm)
         draw_text(
@@ -270,8 +280,8 @@ def draw_history(
     # Title, current value, color key, zero line, then (values, fill from, color, line)
     charts = [
         (
-            "Demand",
-            f"{now.demand:.0f} kW",
+            f"Demand, 0 to {peak:.0f} kW",
+            f"{now.demand:.0f}",
             ("solar", "wind"),
             0.0,
             [
@@ -281,14 +291,14 @@ def draw_history(
             ],
         ),
         (
-            "Grid import" if now.grid_power >= 0 else "Grid export",
-            f"{abs(now.grid_power):.0f} kW",
+            f"Grid, ±{grid_peak:.0f} kW, import up",
+            grid_label(now),
             (),
             0.5,
             [(grid, 0.5, kinds["grid"], True)],
         ),
         (
-            "Stored energy",
+            "Stored at the end of the hour",
             f"{now.stored_share:.0%}",
             (),
             0.0,
@@ -296,8 +306,11 @@ def draw_history(
         ),
     ]
     # Drop charts from the end when the panel is short
-    charts = charts[: max(1, min(len(charts), area.h // px(74)))]
-    pitch = area.h / len(charts)
+    charts = charts[: max(1, min(len(charts), area.h // px(64)))]
+    y = area.bottom - px(4)
+    draw_text(surface, f"{span} h ago", (area.x, y), px(11), theme.muted)
+    draw_text(surface, "now", (area.right, y), px(11), theme.muted, align="right")
+    pitch = (area.h - px(10)) / len(charts)
     step = area.w / (span - 1)
     xs = [area.w - (len(history) - 1 - i) * step for i in range(len(history))]
 
@@ -305,8 +318,11 @@ def draw_history(
         top = area.y + round(k * pitch)
         y = top + px(8)
         x = area.x + draw_text(surface, label, (area.x, y), px(12), theme.muted)
+        end = area.right - text_width(value, px(13), True)
         for kind in keys:
             x += px(14)
+            if x + px(21) + text_width(kind.capitalize(), px(12)) > end:
+                break
             swatch = Rect(x, y - px(4), px(8), px(8))
             rounded_rect(surface, swatch, 2, kinds[kind])
             x = swatch.right + px(5)
@@ -321,7 +337,7 @@ def draw_history(
             align="right",
         )
 
-        plot = Rect(area.x, top + px(22), area.w, max(6, round(pitch) - px(34)))
+        plot = Rect(area.x, top + px(20), area.w, max(6, round(pitch) - px(28)))
 
         def to_y(share: float, height: int = plot.h) -> float:
             return 2 + (height - 4) * (1 - share)
@@ -356,12 +372,11 @@ def draw_history(
             clock(s.hour),
             f"Demand: {s.demand:.0f} kW",
             f"Renewables: {s.renewables:.0f} kW",
-            f"Grid: {abs(s.grid_power):.0f} kW "
-            + ("import" if s.grid_power >= 0 else "export"),
+            f"Grid: {grid_label(s)}",
             f"Stored: {s.stored_share:.0%}",
         ]
         if s.unserved > IDLE_KW:
-            lines.append(f"Load not served: {s.unserved:.1f} kW")
+            lines.append(f"Load shed: {s.unserved:.1f} kW")
         x = area.x + round(xs[i] - step / 2)
         tooltips.append((Rect(x, area.y, max(1, round(step) + 1), area.h), lines))
     return tooltips

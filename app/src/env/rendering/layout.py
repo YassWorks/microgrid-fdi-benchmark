@@ -70,8 +70,8 @@ def compute_layout(
             panels.append(Rect(body.right - side, y, side, height))
             y += height + gap
         panels.append(Rect(body.right - side, y, side, body.bottom - y))
-    elif body.h >= 690 * scale and body.w >= 800 * scale:
-        row = px(210)
+    elif body.h >= 730 * scale and body.w >= 800 * scale:
+        row = px(250)
         diagram.h = body.h - row - gap
         width = (body.w - 2 * gap) // 3
         panels = [

@@ -94,7 +94,7 @@ class MicrogridEnv(gym.Env):
         if self.render_mode is not None:
             readings = (self.codec.unflatten(real), seen)
             renderer = self._get_renderer()
-            renderer.update(action, out, hour, -self.cumulative_cost, readings)
+            renderer.update(action, out, hour, readings)
             if self.render_mode == "human":
                 renderer.play()
 

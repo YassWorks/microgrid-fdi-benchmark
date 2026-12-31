@@ -54,7 +54,7 @@ LIGHT = Theme(
     good=_hex("#0a7d0a"),
     kinds={
         "solar": _hex("#eda100"),
-        "wind": _hex("#2a78d6"),
+        "wind": _hex("#2771cc"),
         "battery": _hex("#1baf7a"),
         "grid": _hex("#4a3aa7"),
         "load": _hex("#475569"),
@@ -69,7 +69,20 @@ def mix(a: Color, b: Color, t: float) -> Color:
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b, strict=True))
 
 
+def _luminance(color: Color) -> float:
+    r, g, b = (
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        for c in (v / 255 for v in color)
+    )
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: Color, b: Color) -> float:
+    """WCAG contrast ratio of two colors."""
+    low, high = sorted((_luminance(a), _luminance(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
 def ink_on(fill: Color) -> Color:
-    """Near-black or white text, whichever reads better on ``fill``."""
-    luminance = 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2]
-    return (16, 20, 27) if luminance > 125 else (255, 255, 255)
+    """Near-black or white text, whichever has more contrast on ``fill``."""
+    return max((16, 20, 27), (255, 255, 255), key=lambda ink: contrast(ink, fill))

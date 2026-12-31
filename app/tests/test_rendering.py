@@ -17,7 +17,7 @@ from app.src.env.rendering.diagram import (
     tick_count,
 )
 from app.src.env.rendering.layout import compute_layout
-from app.src.env.rendering.palette import DARK
+from app.src.env.rendering.palette import DARK, THEMES, contrast, ink_on
 from app.src.env.rendering.panels import status
 from app.src.env.rendering.snapshot import build_snapshot
 from app.src.env.rendering.widgets import Playback
@@ -150,12 +150,24 @@ def test_export_curtailment_is_shared_between_generators(make_env):
         "battery_wear": 0.0,
         "unserved_cost": 0.0,
     }
-    s = build_snapshot(components, (100, 100), {}, out, 0, 0.0)
+    s = build_snapshot(components, (100, 100), {}, out, 0)
     solar = next(d for d in s.devices if d.kind == "solar")
     assert solar.power == pytest.approx(36.0)
     assert solar.overridden
     sources, sinks = strip_segments(s)
     assert sum(v for _, v in sources) == pytest.approx(sum(v for _, v in sinks))
+
+
+def test_operating_cost_leaves_out_the_penalty(make_env):
+    env = make_env()
+    total = sum(env.step(max_import(env))[-1]["operating_cost"] for _ in range(5))
+    assert env.renderer.shed_kwh > 0
+    assert env.renderer.operating_cost == pytest.approx(total)
+
+
+@pytest.mark.parametrize("theme", THEMES.values(), ids=THEMES)
+def test_text_on_device_colors_is_readable(theme):
+    assert all(contrast(ink_on(c), c) >= 4.5 for c in theme.kinds.values())
 
 
 def test_status_names_the_worst_problem_first(make_env):
@@ -164,7 +176,7 @@ def test_status_names_the_worst_problem_first(make_env):
     calm = env.renderer.snapshot
     cut = replace(calm, charging_cut=12.0)
     assert "cut charging by 12 kW" in status(cut, DARK)[0]
-    assert "Shedding 3.0 kW" in status(replace(cut, unserved=3.0), DARK)[0]
+    assert "Load shed: 3.0 kW" in status(replace(cut, unserved=3.0), DARK)[0]
 
 
 # --- Layout
