@@ -29,6 +29,10 @@ class MicrogridSystem:
     export limit is curtailed from generation; surplus that curtailment cannot
     absorb (battery discharge with nowhere to go) is spilled.
 
+    With ``charge_interlock`` a local protection reduces battery charging before
+    any load is shed, whatever the EMS requested. It only acts on charging: it
+    never makes a battery discharge.
+
     Hourly cost in $:
         price * P_grid + grid_fee * |P_grid| + battery_wear * sum|P_battery|
         + value_of_lost_load * P_unserved
@@ -40,6 +44,7 @@ class MicrogridSystem:
         costs: dict,
         max_import_kw: float = 100.0,
         max_export_kw: float = 100.0,
+        charge_interlock: bool = False,
     ):
         self.components = components
         self.grid_fee = float(costs["grid_fee_per_kwh"])
@@ -47,6 +52,7 @@ class MicrogridSystem:
         self.value_of_lost_load = float(costs["value_of_lost_load_per_kwh"])
         self.max_import_kw = float(max_import_kw)
         self.max_export_kw = float(max_export_kw)
+        self.charge_interlock = bool(charge_interlock)
 
         self._weather = self._single(BaseWeatherDataComponent)
         self._price = self._single(BasePriceDataComponent)
@@ -70,6 +76,8 @@ class MicrogridSystem:
         ctx = self._with_weather(ctx)
         price = float(self._price.observe(ctx)["price"])
 
+        batteries = [c for c in self.components.values() if c.type == "storage"]
+        soc_before = [battery.soc for battery in batteries]
         results: dict[str, dict] = {}
         for name, comp in self.components.items():
             if comp.type == "generation":
@@ -84,6 +92,12 @@ class MicrogridSystem:
 
         p_gen = self._sum(results, "generation")
         p_load = self._sum(results, "load")
+        interlock_kw = 0.0
+        if self.charge_interlock:
+            deficit = p_load - p_gen - self._sum(results, "storage")
+            interlock_kw = self._reduce_charging(
+                ctx, results, batteries, soc_before, deficit - self.max_import_kw
+            )
         p_battery = self._sum(results, "storage")
         battery_throughput = sum(
             abs(results[name]["power"])
@@ -112,6 +126,7 @@ class MicrogridSystem:
             "unserved_kwh": unserved,
             "curtailed_kwh": curtailed,
             "spilled_kwh": spilled,
+            "interlock_kwh": interlock_kw,
             "price": price,
             "energy_cost": energy_cost,
             "grid_fee": grid_fee,
@@ -123,6 +138,34 @@ class MicrogridSystem:
         }
 
     # --- Helpers
+
+    def _reduce_charging(
+        self,
+        ctx: dict,
+        results: dict[str, dict],
+        batteries: list,
+        soc_before: list[float],
+        excess_kw: float,
+    ) -> float:
+        """
+        Cut battery charging by up to ``excess_kw``, shared in proportion to the
+        charging power, and return the cut. ``results`` is updated in place.
+        """
+        charging = [
+            (battery, soc, -results[battery.name]["power"])
+            for battery, soc in zip(batteries, soc_before, strict=True)
+            if results[battery.name]["power"] < 0
+        ]
+        total = sum(power for _, _, power in charging)
+        if excess_kw <= 0 or total <= 0:
+            return 0.0
+        cut = min(excess_kw, total)
+        for battery, soc, power in charging:
+            battery.soc = soc
+            results[battery.name] = battery.step(
+                ctx, {"p_set": -power * (1.0 - cut / total)}
+            )
+        return cut
 
     def _single(self, cls: type):
         matches = [c for c in self.components.values() if isinstance(c, cls)]

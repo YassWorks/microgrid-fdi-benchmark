@@ -61,6 +61,18 @@ def test_robust_mpc_serves_all_load_under_optimistic_bias(config):
     assert robust["unserved_kwh"] == pytest.approx(0.0, abs=1e-3)
 
 
+def test_headroom_planner_does_not_charge_above_its_lower_limit(config):
+    env = build_env(config)
+    ems = build_ems(config, "mpc_headroom_20")
+    for seed in range(3):
+        obs, _ = env.reset(seed=seed)
+        truncated = False
+        while not truncated:
+            obs, _, _, truncated, info = env.step(ems.decide(obs))
+            if info["battery_power"] < -1e-3:
+                assert info["grid_power"] <= 80 + 1e-2
+
+
 def test_unknown_controller_name_is_rejected(config):
     with pytest.raises(ValueError):
         build_ems(config, "does_not_exist")

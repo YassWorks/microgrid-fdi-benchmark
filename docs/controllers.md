@@ -15,6 +15,8 @@ Named controllers live under `controllers` in `config.yml` and are built with `b
 
 Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`, `import_margin_kw`.
 
+`mpc_headroom_10`, `mpc_headroom_20` and `mpc_headroom_30` are the plain planner with `import_margin_kw` at 10, 20 and 30 kW: it plans as if the import limit were that much lower. They are the simplest defense against false readings and the baseline the robust MPC has to beat.
+
 ## Robust MPC (`robust_epsilon > 0`)
 
 Same planner, plus a worst-case requirement: the battery plan must keep the import within its limit even if every reading is off by up to `robust_epsilon` in the bad direction (load higher, generation and battery charge lower). A shortfall against that requirement is priced at the value of lost load, discounted by 1% per hour of lead time so that the plan serves the current hour first.

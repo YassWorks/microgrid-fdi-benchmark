@@ -57,6 +57,33 @@ def test_deficit_beyond_import_limit_is_unserved(config):
     assert info["unserved_kwh"] > 0
 
 
+def test_interlock_cuts_charging_before_shedding_load(config):
+    plain = build_env(config)
+    config["grid"]["charge_interlock"] = True
+    protected = build_env(config)
+    rng = np.random.default_rng(0)
+    plain.reset(seed=0)
+    protected.reset(seed=0)
+    cuts = 0
+    for _ in range(48):
+        action = _action(plain, rng.uniform(-125, 60))
+        for name, comp in protected.system.components.items():
+            if comp.type == "storage":
+                plain.system.components[name].soc = comp.soc
+        _, _, _, _, before = plain.step(action)
+        _, _, _, _, after = protected.step(action)
+        charging = max(0.0, -before["battery_power"])
+        assert after["unserved_kwh"] == pytest.approx(
+            max(0.0, before["unserved_kwh"] - charging), abs=1e-6
+        )
+        assert after["battery_power"] == pytest.approx(
+            before["battery_power"] + after["interlock_kwh"], abs=1e-6
+        )
+        assert before["interlock_kwh"] == 0.0
+        cuts += after["interlock_kwh"] > 0
+    assert cuts > 0
+
+
 def test_surplus_beyond_export_limit_is_curtailed(config):
     env = build_env(config)
     env.reset(seed=0)
