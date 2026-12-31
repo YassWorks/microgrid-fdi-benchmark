@@ -50,6 +50,7 @@ def test_reward_is_minus_the_cost_formula(config):
 
 
 def test_deficit_beyond_import_limit_is_unserved(config):
+    config["grid"]["charge_interlock"] = False
     env = build_env(config)
     env.reset(seed=0)
     _, _, _, _, info = env.step(_action(env, -125.0))  # every battery charges hard
@@ -58,9 +59,9 @@ def test_deficit_beyond_import_limit_is_unserved(config):
 
 
 def test_interlock_cuts_charging_before_shedding_load(config):
-    plain = build_env(config)
-    config["grid"]["charge_interlock"] = True
     protected = build_env(config)
+    config["grid"]["charge_interlock"] = False
+    plain = build_env(config)
     rng = np.random.default_rng(0)
     plain.reset(seed=0)
     protected.reset(seed=0)

@@ -49,9 +49,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--clean-prob", type=float, default=0.2)
     parser.add_argument(
-        "--charge-interlock",
-        action="store_true",
-        help="Plant with a local protection that cuts battery charging before load is shed.",
+        "--validate-every",
+        type=int,
+        default=10_000,
+        help="Steps between two validation points in <out>_curve.csv.",
     )
     return parser.parse_args()
 
@@ -60,8 +61,6 @@ def main() -> None:
     args = parse_args()
     torch.set_num_threads(args.threads)
     config = load_config(args.config)
-    if args.charge_interlock:
-        config["grid"]["charge_interlock"] = True
 
     if args.role == "attacker":
         if not args.victim:
@@ -80,20 +79,31 @@ def main() -> None:
             args.timesteps,
             args.seed,
             args.device,
+            args.validate_every,
         )
         return
 
-    attacker = None
-    if args.attackers is not None:
+    def attacker_pool() -> MixtureAttacker | None:
+        if args.attackers is None:
+            return None
         pool = [
             NoiseAttacker(args.epsilon),
             BiasAttacker(args.epsilon, "optimistic"),
             BiasAttacker(args.epsilon, "pessimistic"),
             *(RLAttacker(args.epsilon, path) for path in args.attackers),
         ]
-        attacker = MixtureAttacker(pool, clean_prob=args.clean_prob)
+        return MixtureAttacker(pool, clean_prob=args.clean_prob)
+
     train_controller(
-        config, args.out, args.timesteps, args.seed, attacker, args.init, args.device
+        config,
+        args.out,
+        args.timesteps,
+        args.seed,
+        attacker_pool(),
+        args.init,
+        args.device,
+        args.validate_every,
+        attacker_pool(),
     )
 
 

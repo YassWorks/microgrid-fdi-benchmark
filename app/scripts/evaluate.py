@@ -50,11 +50,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument(
-        "--charge-interlock",
-        action="store_true",
-        help="Plant with a local protection that cuts battery charging before load is shed.",
-    )
-    parser.add_argument(
         "--append",
         action="store_true",
         help="Keep the scenarios saved in --out and run only the missing ones.",
@@ -81,8 +76,6 @@ def load_saved_run(
 def main() -> None:
     args = parse_args()
     config = load_config(args.config)
-    if args.charge_interlock:
-        config["grid"]["charge_interlock"] = True
     model_paths = []
 
     for controller in args.controllers:

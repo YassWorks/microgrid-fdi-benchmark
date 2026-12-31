@@ -48,6 +48,7 @@ def test_mpc_beats_doing_nothing(config):
 
 
 def test_robust_mpc_serves_all_load_under_optimistic_bias(config):
+    config["grid"]["charge_interlock"] = False
     config["episode_horizon"] = 168
     plain = run_episode(
         build_env(config, attacker=BiasAttacker(0.1)), build_ems(config, "mpc"), seed=0
