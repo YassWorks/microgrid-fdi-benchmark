@@ -53,6 +53,7 @@ def build_env(
         max_import_kw=config["grid"]["max_import_kw"],
         max_export_kw=config["grid"]["max_export_kw"],
         charge_interlock=config["grid"].get("charge_interlock", False),
+        backup_discharge=config["grid"].get("backup_discharge", False),
     )
     return MicrogridEnv(
         system=system,

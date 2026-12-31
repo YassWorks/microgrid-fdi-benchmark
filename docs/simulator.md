@@ -23,6 +23,7 @@ Everything sits on one bus. The default system in `config.yml`:
     - The grid imports or exports `grid_need`, clipped to its limits.
     - A deficit above the import limit is unserved load.
     - A local protection (`grid.charge_interlock`, on by default) first reduces battery charging, in proportion to each battery's charging power, by as much as the deficit above the import limit. Only what is left is unserved. It never makes a battery discharge. With `false`, batteries keep charging while load is shed. The step `info` holds the reduction as `interlock_kwh`.
+    - An optional backup (`grid.backup_discharge`, off by default) then discharges the batteries, one after the other, to cover what is still missing. The paper uses it only as an extra check on the final models. The step `info` holds the added power as `backup_kwh`.
     - A surplus above the export limit is curtailed from generation. Surplus that curtailment cannot absorb (battery discharge with nowhere to go) is spilled.
 4. Weather, load and price move to the next hour.
 

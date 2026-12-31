@@ -3,6 +3,7 @@ import pytest
 from gymnasium.utils.env_checker import check_env
 
 from app.src.attacks.scripted import BiasAttacker
+from app.src.evaluation.benchmark import _spare_discharge_kw
 from app.src.factory import build_env
 
 
@@ -83,6 +84,37 @@ def test_interlock_cuts_charging_before_shedding_load(config):
         assert before["interlock_kwh"] == 0.0
         cuts += after["interlock_kwh"] > 0
     assert cuts > 0
+
+
+def test_backup_discharges_what_the_batteries_can_give_before_shedding_load(config):
+    plain = build_env(config)
+    config["grid"]["backup_discharge"] = True
+    backed = build_env(config)
+    rng = np.random.default_rng(0)
+    plain.reset(seed=0)
+    backed.reset(seed=0)
+    helped = 0
+    for _ in range(72):
+        action = _action(plain, rng.uniform(-125, 60))
+        storage = [c for c in backed.system.components.values() if c.type == "storage"]
+        for battery in storage:
+            plain.system.components[battery.name].soc = battery.soc
+        charge = {battery.name: battery.soc for battery in storage}
+        _, _, _, _, before = plain.step(action)
+        _, _, _, _, after = backed.step(action)
+        spare = _spare_discharge_kw(
+            [(battery, charge[battery.name]) for battery in storage],
+            before["component_results"],
+        )
+        assert after["backup_kwh"] == pytest.approx(
+            min(before["unserved_kwh"], spare), abs=1e-6
+        )
+        assert after["unserved_kwh"] == pytest.approx(
+            before["unserved_kwh"] - after["backup_kwh"], abs=1e-6
+        )
+        assert before["backup_kwh"] == 0.0
+        helped += after["backup_kwh"] > 0
+    assert helped > 0
 
 
 def test_surplus_beyond_export_limit_is_curtailed(config):

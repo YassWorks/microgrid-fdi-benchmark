@@ -35,7 +35,7 @@ def parse_args() -> argparse.Namespace:
         help="attacker: name of the controller to attack, or a saved RL controller path.",
     )
     parser.add_argument(
-        "--init", help="controller: saved controller to continue training from."
+        "--init", help="Saved controller or attacker to continue training from."
     )
     parser.add_argument(
         "--attackers",
@@ -78,6 +78,7 @@ def main() -> None:
             args.out,
             args.timesteps,
             args.seed,
+            args.init,
             args.device,
             args.validate_every,
         )

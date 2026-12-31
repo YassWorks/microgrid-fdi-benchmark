@@ -132,3 +132,16 @@ def test_attacker_reward_can_be_measured_against_idle_batteries(config):
     cost = plain.step(still)[1]
     idle = plain.env._last_output["idle_cost"]
     assert relative.step(still)[1] == pytest.approx(cost - idle)
+
+
+def test_attacker_continues_from_a_saved_attacker(config, tmp_path, monkeypatch):
+    monkeypatch.setitem(train.SAC_KWARGS, "learning_starts", 50)
+    monkeypatch.setitem(train.SAC_KWARGS, "buffer_size", 1_000)
+    victim = build_ems(config, "mpc")
+    first, second = tmp_path / "e20", tmp_path / "e10"
+    train.train_attacker(config, victim, 0.2, first, 60, seed=0, validate_every=30)
+    train.train_attacker(
+        config, victim, 0.1, second, 60, seed=0, init=first, validate_every=30
+    )
+    with open(f"{second}_curve.csv", encoding="utf-8") as f:
+        assert [int(r["timesteps"]) for r in csv.DictReader(f)] == [90, 120]

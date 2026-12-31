@@ -4,9 +4,13 @@ Build the paper's tables, figures and number macros from saved benchmark results
     python -m app.scripts.make_figures --results results/main --out paper/generated
 
 Naming conventions read from `episodes.csv`:
-- controllers: `mpc`, `mpc_robust`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
+- controllers: names from `config.yml`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
 - attacks: `none`, `noise`, `bias_optimistic`, `bias_pessimistic`,
-  `models/atk_<controller>[_e<budget in %>]_s<seed>`
+  `models/atk_<controller>_e<budget in %>_r<run>`, and `models/atk_rl_pre_s<seed>`
+  from the adversarial training
+
+Intervals are 95% bootstrap intervals over episode seeds and, for the SAC
+families, over training seeds as well.
 """
 
 import argparse
@@ -20,9 +24,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-FAMILIES = ["mpc", "mpc_robust", "rl", "rl_adv"]
+FAMILIES = ["mpc", "mpc_headroom_20", "mpc_robust", "rl", "rl_adv"]
 LABELS = {
     "mpc": "MPC",
+    "mpc_headroom_20": "Margin MPC",
     "mpc_robust": "Robust MPC",
     "rl": "SAC",
     "rl_adv": "Adv. SAC",
@@ -30,12 +35,15 @@ LABELS = {
 BLUE, ORANGE, INK, MUTED = "#257de0", "#f47230", "#191919", "#666666"
 STYLE = {
     "mpc": {"color": BLUE, "linestyle": "-", "marker": "o", "mfc": BLUE},
+    "mpc_headroom_20": {"color": BLUE, "linestyle": ":", "marker": "^", "mfc": "white"},
     "mpc_robust": {"color": BLUE, "linestyle": "--", "marker": "o", "mfc": "white"},
     "rl": {"color": ORANGE, "linestyle": "-", "marker": "s", "mfc": ORANGE},
     "rl_adv": {"color": ORANGE, "linestyle": "--", "marker": "s", "mfc": "white"},
 }
 SCRIPTED = ["noise", "bias_optimistic", "bias_pessimistic"]
 DAYS = 30
+# Prices of lost load ($ per kWh) in the sensitivity table. Training used $10.
+LOST_LOAD_PRICES = [1, 2, 5, 10, 20]
 METRICS = [
     "operating_cost_per_day",
     "total_cost_per_day",
@@ -71,26 +79,29 @@ def training_seed(name: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def attack_target(attack: str) -> str | None:
-    """Family a learned attacker was trained against, or None for scripted attacks."""
-    match = re.match(r"atk_(.+?)(_e\d+)?_s\d+$", Path(attack).name)
+def attack_victim(attack: str) -> str | None:
+    """Controller a learned attacker was trained against, or None for scripted attacks."""
+    name = Path(attack).name
+    match = re.match(r"atk_(.+)_e\d+_r\d+$", name) or re.match(r"atk_(.+)$", name)
     return match.group(1) if match else None
+
+
+def attack_target(attack: str) -> str | None:
+    """Family of the controller a learned attacker was trained against."""
+    victim = attack_victim(attack)
+    return family(victim) if victim else None
 
 
 def attack_class(row) -> str:
     """
-    ``learned``: the attacker was trained against this very controller (for SAC
-    controllers, the model with the same training seed). ``transfer``: it was
-    trained against another controller.
+    ``learned``: the attacker was trained against this very controller.
+    ``transfer``: it was trained against another one.
     """
     if row["attack"] in ("none", "noise"):
         return row["attack"]
     if row["attack"].startswith("bias"):
         return "bias"
-    if attack_target(row["attack"]) != row["family"]:
-        return "transfer"
-    seed = training_seed(row["controller"])
-    own = seed is None or seed == training_seed(row["attack"])
+    own = attack_victim(row["attack"]) == Path(row["controller"]).name
     return "learned" if own else "transfer"
 
 
@@ -116,12 +127,40 @@ def strongest(means: pd.DataFrame, classes: list[str]) -> pd.DataFrame:
     return pool.loc[idx]
 
 
-def family_summary(means: pd.DataFrame) -> pd.DataFrame:
+def bootstrap_interval(values: np.ndarray, draws: int = 5000) -> tuple[float, float]:
+    """
+    95% interval of the mean of ``values`` (controller instances by episodes).
+
+    Instances and episodes are both resampled with replacement. All instances
+    share the drawn episodes, because they ran on the same seeds.
+    """
+    rng = np.random.default_rng(0)
+    rows = rng.integers(values.shape[0], size=(draws, values.shape[0]))
+    columns = rng.integers(values.shape[1], size=(draws, values.shape[1]))
+    means = values[rows[:, :, None], columns[:, None, :]].mean(axis=(1, 2))
+    low, high = np.percentile(means, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def add_intervals(stats: pd.DataFrame, picked: pd.DataFrame, episodes: pd.DataFrame):
+    """Add ``<metric>_low`` and ``<metric>_high`` for the attacks in ``picked``."""
+    keys = ["controller", "attack", "epsilon"]
+    rows = episodes.merge(picked[keys], on=keys)
+    for (fam, epsilon), group in rows.groupby(["family", "epsilon"]):
+        for metric in METRICS:
+            values = group.pivot(index="controller", columns="seed", values=metric)
+            low, high = bootstrap_interval(values.to_numpy(dtype=float))
+            stats.loc[(fam, epsilon), f"{metric}_low"] = low
+            stats.loc[(fam, epsilon), f"{metric}_high"] = high
+
+
+def family_summary(means: pd.DataFrame, episodes: pd.DataFrame) -> pd.DataFrame:
     """
     One row per family, budget and column of ``COLUMNS``. Every controller
     instance of the family enters with its costliest attack of that column;
     each metric gets the mean, sample standard deviation, minimum and maximum
-    over the instances (training seeds), and ``n`` counts them.
+    over the instances (training seeds) and a bootstrap interval of the mean,
+    and ``n`` counts the instances.
     """
     parts = []
     for column, classes in COLUMNS.items():
@@ -130,6 +169,7 @@ def family_summary(means: pd.DataFrame) -> pd.DataFrame:
         stats = grouped[METRICS].agg(["mean", "std", "min", "max"])
         stats.columns = [f"{metric}_{stat}" for metric, stat in stats.columns]
         stats.insert(0, "n", grouped.size())
+        add_intervals(stats, picked, episodes)
         parts.append(stats.reset_index().assign(column=column))
     summary = pd.concat(parts, ignore_index=True)
     lead = ["family", "column", "epsilon", "n"]
@@ -153,10 +193,9 @@ def _shade(ens: float) -> str:
 def _cell(row: pd.DataFrame, metric: str, digits: int) -> str:
     if row.empty:
         return "--"
-    mean, std = row[f"{metric}_mean"].iloc[0], row[f"{metric}_std"].iloc[0]
-    if np.isnan(std):
-        return f"{mean:.{digits}f}"
-    return f"{mean:.{digits}f} \\,{{\\scriptsize$\\pm${std:.{digits}f}}}"
+    mean, low, high = (row[f"{metric}_{x}"].iloc[0] for x in ("mean", "low", "high"))
+    interval = f"[{low:.{digits}f}, {high:.{digits}f}]"
+    return f"{mean:.{digits}f} {{\\scriptsize {interval}}}"
 
 
 def write_table(summary: pd.DataFrame, epsilon: float, out: Path) -> None:
@@ -177,6 +216,8 @@ def write_table(summary: pd.DataFrame, epsilon: float, out: Path) -> None:
         "\\midrule",
     ]
     for fam in FAMILIES:
+        if fam not in set(at["family"]):
+            continue
         cells = []
         for column in COLUMNS:
             row = at[(at["family"] == fam) & (at["column"] == column)]
@@ -227,6 +268,41 @@ def write_design_table(rows: pd.DataFrame, out: Path) -> None:
         lines.append(f"{label} & {clean:.1f} & {ens} \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     (out / "table_design.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def lost_load_rows(means: pd.DataFrame, epsilon: float) -> pd.DataFrame:
+    """
+    Total cost of every family under its costliest attack at ``epsilon``, for
+    several prices of lost load. Dispatch and attacks stay as they are; the
+    costliest attack is chosen again at every price.
+    """
+    at = means[np.isclose(means["epsilon"], epsilon)]
+    rows = []
+    for price in LOST_LOAD_PRICES:
+        shed = at["unserved_kwh"] / DAYS
+        priced = at.assign(
+            total_cost_per_day=at["operating_cost_per_day"] + price * shed
+        )
+        worst = strongest(priced, COLUMNS["strongest"])
+        for fam, group in worst.groupby("family"):
+            cost = group["total_cost_per_day"].mean()
+            rows.append({"family": fam, "price": price, "total_cost_per_day": cost})
+    return pd.DataFrame(rows)
+
+
+def write_price_table(rows: pd.DataFrame, out: Path) -> None:
+    grid = rows.pivot(index="family", columns="price", values="total_cost_per_day")
+    lines = [
+        "\\begin{tabular}{l" + "r" * len(grid.columns) + "}",
+        "\\toprule",
+        "Controller & " + " & ".join(f"\\${p:g}" for p in grid.columns) + " \\\\",
+        "\\midrule",
+    ]
+    for fam in [f for f in FAMILIES if f in grid.index]:
+        cells = " & ".join(f"{value:.1f}" for value in grid.loc[fam])
+        lines.append(f"{LABELS[fam]} & {cells} \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    (out / "table_price.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def seed_rows(means: pd.DataFrame) -> pd.DataFrame:
@@ -322,12 +398,12 @@ def plot_budget(summary: pd.DataFrame, out: Path) -> None:
         *axes[0].get_legend_handles_labels(),
         fontsize=7,
         frameon=False,
-        ncol=4,
+        ncol=3,
         loc="upper center",
         handlelength=2.4,
         columnspacing=1.0,
     )
-    fig.tight_layout(pad=0.4, rect=(0, 0, 1, 0.94))
+    fig.tight_layout(pad=0.4, rect=(0, 0, 1, 0.9))
     fig.savefig(out / "fig_budget.pdf")
     fig.savefig(out / "fig_budget.png", dpi=200)
     plt.close(fig)
@@ -393,6 +469,41 @@ def plot_transfer(means: pd.DataFrame, epsilon: float, out: Path) -> None:
     plt.close(fig)
 
 
+def plot_curves(curves: pd.DataFrame, out: Path) -> None:
+    """Validation cost against training steps: controllers above, attackers below."""
+    fig, axes = plt.subplots(2, 1, figsize=(3.45, 3.6))
+    for name, curve in curves[curves["role"] == "controller"].groupby("model"):
+        fam = family(name)
+        axes[0].plot(
+            curve["timesteps"] / 1000,
+            curve["validation_cost_per_day"],
+            color=MUTED if fam == "rl_pre" else ORANGE,
+            linestyle="--" if fam == "rl_adv" else "-",
+            linewidth=0.9,
+        )
+    axes[0].set_ylabel("Controller cost\n(\\$ per day)", fontsize=7.5, color=INK)
+    attackers = curves[curves["role"] == "attacker"]
+    for name, curve in attackers.groupby("model"):
+        target = attack_target(name) or ""
+        axes[1].plot(
+            curve["timesteps"] / 1000,
+            curve["validation_cost_per_day"].cummax(),
+            color=BLUE if target.startswith("mpc") else ORANGE,
+            linewidth=0.7,
+            alpha=0.7,
+        )
+    axes[1].set_ylabel(
+        "Cost caused by\nattacker (\\$ per day)", fontsize=7.5, color=INK
+    )
+    axes[1].set_xlabel("Training steps (thousands)", fontsize=7.5, color=INK)
+    for ax in axes:
+        _style_axes(ax)
+    fig.tight_layout(pad=0.4)
+    fig.savefig(out / "fig_curves.pdf")
+    fig.savefig(out / "fig_curves.png", dpi=200)
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--results", type=Path, default=Path("results/main"))
@@ -401,9 +512,10 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    means = scenario_means(load(args.results))
+    episodes = load(args.results)
+    means = scenario_means(episodes)
     means.to_csv(args.out / "scenario_means.csv", index=False)
-    summary = family_summary(means)
+    summary = family_summary(means, episodes)
     summary.to_csv(args.out / "family_summary.csv", index=False)
     write_table(summary, args.epsilon, args.out)
     plot_budget(summary, args.out)
@@ -416,6 +528,12 @@ def main() -> None:
         seeds.to_csv(args.out / "sac_seeds.csv", index=False)
         write_seed_table(seeds, args.out)
     plot_transfer(means, args.epsilon, args.out)
+    prices = lost_load_rows(means, args.epsilon)
+    prices.to_csv(args.out / "lost_load_price.csv", index=False)
+    write_price_table(prices, args.out)
+    curves = args.results / "learning_curves.csv"
+    if curves.exists():
+        plot_curves(pd.read_csv(curves), args.out)
     print(f"Wrote tables and figures to {args.out}")
 
 

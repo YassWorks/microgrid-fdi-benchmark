@@ -31,7 +31,8 @@ class MicrogridSystem:
 
     With ``charge_interlock`` a local protection reduces battery charging before
     any load is shed, whatever the EMS requested. It only acts on charging: it
-    never makes a battery discharge.
+    never makes a battery discharge. With ``backup_discharge`` a local backup
+    then discharges the batteries to cover what would still be shed.
 
     Hourly cost in $:
         price * P_grid + grid_fee * |P_grid| + battery_wear * sum|P_battery|
@@ -48,6 +49,7 @@ class MicrogridSystem:
         max_import_kw: float = 100.0,
         max_export_kw: float = 100.0,
         charge_interlock: bool = False,
+        backup_discharge: bool = False,
     ):
         self.components = components
         self.grid_fee = float(costs["grid_fee_per_kwh"])
@@ -56,6 +58,7 @@ class MicrogridSystem:
         self.max_import_kw = float(max_import_kw)
         self.max_export_kw = float(max_export_kw)
         self.charge_interlock = bool(charge_interlock)
+        self.backup_discharge = bool(backup_discharge)
 
         self._weather = self._single(BaseWeatherDataComponent)
         self._price = self._single(BasePriceDataComponent)
@@ -101,6 +104,12 @@ class MicrogridSystem:
             interlock_kw = self._reduce_charging(
                 ctx, results, batteries, soc_before, deficit - self.max_import_kw
             )
+        backup_kw = 0.0
+        if self.backup_discharge:
+            deficit = p_load - p_gen - self._sum(results, "storage")
+            backup_kw = self._add_discharge(
+                ctx, results, batteries, soc_before, deficit - self.max_import_kw
+            )
         p_battery = self._sum(results, "storage")
         battery_throughput = sum(
             abs(results[name]["power"])
@@ -138,6 +147,7 @@ class MicrogridSystem:
             "curtailed_kwh": curtailed,
             "spilled_kwh": spilled,
             "interlock_kwh": interlock_kw,
+            "backup_kwh": backup_kw,
             "price": price,
             "energy_cost": energy_cost,
             "grid_fee": grid_fee,
@@ -178,6 +188,29 @@ class MicrogridSystem:
                 ctx, {"p_set": -power * (1.0 - cut / total)}
             )
         return cut
+
+    def _add_discharge(
+        self,
+        ctx: dict,
+        results: dict[str, dict],
+        batteries: list,
+        soc_before: list[float],
+        excess_kw: float,
+    ) -> float:
+        """
+        Raise battery power by up to ``excess_kw``, one battery after the other,
+        and return the power added. ``results`` is updated in place.
+        """
+        added = 0.0
+        for battery, soc in zip(batteries, soc_before, strict=True):
+            missing = excess_kw - added
+            if missing <= 1e-9:
+                break
+            power = results[battery.name]["power"]
+            battery.soc = soc
+            results[battery.name] = battery.step(ctx, {"p_set": power + missing})
+            added += results[battery.name]["power"] - power
+        return added
 
     def _single(self, cls: type):
         matches = [c for c in self.components.values() if isinstance(c, cls)]

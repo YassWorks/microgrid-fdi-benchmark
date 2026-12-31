@@ -10,7 +10,9 @@ interrupted run continues where it stopped. Controllers are trained in parts of
 """
 
 import argparse
+import csv
 import os
+import re
 import subprocess
 import sys
 import time
@@ -23,7 +25,8 @@ SHARED_STEPS = 400_000
 CONTINUED_STEPS = 200_000
 ATTACKER_STEPS = 100_000
 PART_STEPS = 100_000
-PLANNERS = ("mpc", "mpc_robust", "mpc_headroom_30")
+ATTACKERS_PER_BUDGET = 2
+PLANNERS = ("mpc", "mpc_robust", "mpc_headroom_20")
 
 
 @dataclass
@@ -64,7 +67,10 @@ def _controller(
 
 
 def build_jobs() -> list[Job]:
-    """Controllers first, because the attackers against them have to wait."""
+    """
+    Controllers first, because the attackers against them have to wait. Every
+    controller then faces the same number of attackers at every budget.
+    """
     jobs = []
     for s in POLICY_SEEDS:
         pre, attacker = f"rl_pre_s{s}", f"atk_rl_pre_s{s}"
@@ -73,18 +79,17 @@ def build_jobs() -> list[Job]:
         jobs.append(_attacker(attacker, f"models/{pre}", 0.1, s, [pre]))
         jobs += _controller(f"rl_s{s}", s, CONTINUED_STEPS, pre)
         jobs += _controller(f"rl_adv_s{s}", s, CONTINUED_STEPS, pre, pool, [attacker])
-    for planner in PLANNERS:
-        for s in range(3):
-            jobs.append(_attacker(f"atk_{planner}_s{s}", planner, 0.1, s))
-            jobs.append(_attacker(f"atk_{planner}_e20_s{s}", planner, 0.2, s))
-    for family in ("rl", "rl_adv"):
-        for s in POLICY_SEEDS:
-            victim = f"{family}_s{s}"
-            path = f"models/{victim}"
-            jobs.append(_attacker(f"atk_{victim}", path, 0.1, s, [victim]))
-            for run in range(2):
-                name = f"atk_{family}_e20_s{s}_r{run}"
-                jobs.append(_attacker(name, path, 0.2, 100 * run + s, [victim]))
+    victims = [(planner, planner, []) for planner in PLANNERS]
+    victims += [
+        (f"{family}_s{s}", f"models/{family}_s{s}", [f"{family}_s{s}"])
+        for family in ("rl", "rl_adv")
+        for s in POLICY_SEEDS
+    ]
+    for run in range(ATTACKERS_PER_BUDGET):
+        for name, victim, needs in victims:
+            for epsilon in (0.1, 0.2):
+                out = f"atk_{name}_e{round(100 * epsilon)}_r{run}"
+                jobs.append(_attacker(out, victim, epsilon, run, needs))
     return jobs
 
 
@@ -129,12 +134,36 @@ def run(jobs: list[Job], workers: int) -> list[str]:
     return failed
 
 
+def collect_curves(jobs: list[Job], out: Path) -> None:
+    """Write the validation curves of all finished models to one file."""
+    done = {job.name: job for job in jobs if job.marker.exists()}
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["model", "role", "timesteps", "validation_cost_per_day"])
+        for name, job in done.items():
+            with open(MODELS / f"{name}_curve.csv", encoding="utf-8") as curve:
+                for row in csv.reader(list(curve)[1:]):
+                    model = re.sub(r"_part\d+$", "", name)
+                    writer.writerow([model, job.args[0], *row])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--only", default="", help="Regular expression; train only matching models."
+    )
+    parser.add_argument(
+        "--curves",
+        type=Path,
+        help="Train nothing; collect the learning curves of the finished models here.",
+    )
     args = parser.parse_args()
-    jobs = build_jobs()
+    jobs = [job for job in build_jobs() if re.search(args.only, job.name)]
+    if args.curves:
+        collect_curves(jobs, args.curves)
+        return
     if args.dry_run:
         for job in jobs:
             print(job.name, "done" if job.marker.exists() else " ".join(job.args))

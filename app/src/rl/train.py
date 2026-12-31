@@ -24,11 +24,16 @@ SAC_KWARGS = {
     "learning_rate": 3e-4,
     "buffer_size": 300_000,
     "batch_size": 256,
-    "gamma": 0.99,
     "tau": 0.005,
     "learning_starts": 5_000,
     "policy_kwargs": {"net_arch": [256, 256]},
 }
+
+# On validation weeks, attackers reached 98 $ per day against the plain MPC at a
+# 20% budget with 0.95 and learned slower with 0.99. Controllers did no better
+# with 0.95 than with 0.99.
+CONTROLLER_GAMMA = 0.99
+ATTACKER_GAMMA = 0.95
 
 
 class Validation(BaseCallback):
@@ -116,7 +121,7 @@ def train_controller(
         build_env(training_config(config), attacker=validation_attacker)
     )
     check = Validation(check_env, Path(out), validate_every, -1, keep_best=False)
-    _train(env, out, timesteps, seed, init, device, check)
+    _train(env, out, timesteps, seed, init, device, check, CONTROLLER_GAMMA)
 
 
 def train_attacker(
@@ -126,17 +131,20 @@ def train_attacker(
     out: str | Path,
     timesteps: int,
     seed: int,
+    init: str | Path | None = None,
     device: str = "cpu",
     validate_every: int = 10_000,
 ) -> None:
     """
     Train a SAC attacker with budget ``epsilon`` against a frozen victim. The
     saved policy is the one that did the most damage on the validation weeks.
+    With ``init``, start from that saved attacker, for example one trained at a
+    larger budget, with an empty replay buffer.
     """
     env = AttackEnv(build_env(training_config(config)), victim, epsilon, relative=True)
     check_env = AttackEnv(build_env(training_config(config)), victim, epsilon)
     check = Validation(check_env, Path(out), validate_every, 1, keep_best=True)
-    _train(env, out, timesteps, seed, None, device, check)
+    _train(env, out, timesteps, seed, init, device, check, ATTACKER_GAMMA)
 
 
 def _train(
@@ -147,6 +155,7 @@ def _train(
     init: str | Path | None,
     device: str,
     check: Validation,
+    gamma: float,
 ) -> None:
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -155,7 +164,13 @@ def _train(
     if init is None:
         vec_env = VecNormalize(vec_env, norm_obs=True, norm_reward=True)
         model = SAC(
-            "MlpPolicy", vec_env, seed=seed, device=device, verbose=1, **SAC_KWARGS
+            "MlpPolicy",
+            vec_env,
+            seed=seed,
+            device=device,
+            verbose=1,
+            gamma=gamma,
+            **SAC_KWARGS,
         )
     else:
         vec_env = VecNormalize.load(f"{init}_vecnormalize.pkl", vec_env)
@@ -163,7 +178,11 @@ def _train(
         model = SAC.load(f"{init}.zip", env=vec_env, device=device)
         # A new seed, so that the continuation does not replay the weather it started with.
         model.set_random_seed(seed + model.num_timesteps)
-        model.load_replay_buffer(f"{init}_replay.pkl")
+        if check.keep_best:
+            # Old transitions belong to another budget, so collect new ones first.
+            model.learning_starts = model.num_timesteps + 2_000
+        else:
+            model.load_replay_buffer(f"{init}_replay.pkl")
 
     model.learn(
         total_timesteps=timesteps,

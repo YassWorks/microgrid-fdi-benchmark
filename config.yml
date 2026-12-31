@@ -8,6 +8,8 @@ grid:
   # Local protection that reduces battery charging before any load is shed.
   # With false, batteries keep charging while load is shed.
   charge_interlock: true
+  # Local backup that also discharges the batteries before any load is shed.
+  backup_discharge: false
 
 costs:
   grid_fee_per_kwh: 0.015

@@ -50,6 +50,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument(
+        "--backup-discharge",
+        action="store_true",
+        help="Turn on grid.backup_discharge: batteries discharge before load is shed.",
+    )
+    parser.add_argument(
         "--append",
         action="store_true",
         help="Keep the scenarios saved in --out and run only the missing ones.",
@@ -76,6 +81,8 @@ def load_saved_run(
 def main() -> None:
     args = parse_args()
     config = load_config(args.config)
+    if args.backup_discharge:
+        config["grid"]["backup_discharge"] = True
     model_paths = []
 
     for controller in args.controllers:
