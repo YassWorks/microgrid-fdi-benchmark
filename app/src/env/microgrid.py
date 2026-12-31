@@ -23,11 +23,14 @@ class MicrogridEnv(gym.Env):
     With an attacker, the returned observation is the falsified one and
     ``info["true_observation"]`` (and ``true_observation`` after reset) holds
     the real readings as a flat vector in ``codec`` order.
+
+    ``render_options`` are keyword arguments of ``MicrogridRenderer`` (caption,
+    theme, window size).
     """
 
     metadata: ClassVar[dict] = {
         "render_modes": ["human", "rgb_array"],
-        "render_fps": 30,
+        "render_fps": 60,
     }
 
     def __init__(
@@ -36,6 +39,7 @@ class MicrogridEnv(gym.Env):
         episode_horizon: int = 720,
         attacker: BaseAttacker | None = None,
         render_mode: str | None = None,
+        render_options: dict | None = None,
     ):
         super().__init__()
 
@@ -43,13 +47,13 @@ class MicrogridEnv(gym.Env):
         self.episode_horizon = int(episode_horizon)
         self.attacker = attacker
         self.render_mode = render_mode
+        self.render_options = render_options or {}
         self.renderer = None
 
         self.time = 0
         self.cumulative_cost = 0.0
         self.true_observation: np.ndarray | None = None
-        self._last_action: dict = {}
-        self._last_output: dict = {}
+        self._seen_observation: dict = {}
 
         self.action_space = self._build_action_space()
         self.observation_space = self._build_observation_space()
@@ -62,8 +66,6 @@ class MicrogridEnv(gym.Env):
 
         self.time = 0
         self.cumulative_cost = 0.0
-        self._last_action = {}
-        self._last_output = {}
 
         self.system.reset(self._context())
         if self.attacker is not None:
@@ -75,6 +77,10 @@ class MicrogridEnv(gym.Env):
         return self._observe(), {}
 
     def step(self, action):
+        hour = self.time
+        # What this action was based on: the real readings and the ones the EMS saw
+        real, seen = self.true_observation, self._seen_observation
+
         out = self.system.step(self._context(), action)
         self.cumulative_cost += out["cost"]
 
@@ -84,29 +90,22 @@ class MicrogridEnv(gym.Env):
 
         out["observation"] = obs
         out["true_observation"] = self.true_observation
-        self._last_action = action
-        self._last_output = out
 
         if self.render_mode is not None:
-            self.render()
+            readings = (self.codec.unflatten(real), seen)
+            renderer = self._get_renderer()
+            renderer.update(action, out, hour, readings)
+            if self.render_mode == "human":
+                renderer.play()
 
         truncated = self.time >= self.episode_horizon
         return obs, -float(out["cost"]), False, truncated, out
 
     def render(self):
+        """The last dispatched hour as an RGB array, or drawn to the window in ``human`` mode."""
         if self.render_mode is None:
             return None
-        if self.renderer is None:
-            from app.src.env.rendering.renderer import MicrogridRenderer
-
-            self.renderer = MicrogridRenderer(self.system.components, self.render_mode)
-        self.renderer.update(
-            self._last_action, self._last_output, self.time, -self.cumulative_cost
-        )
-        self.renderer.process_events()
-        frame = self.renderer.render()
-        self.renderer.sleep()
-        return frame
+        return self._get_renderer().render()
 
     def close(self):
         if self.renderer is not None:
@@ -114,6 +113,18 @@ class MicrogridEnv(gym.Env):
             self.renderer = None
 
     # --- Helpers
+
+    def _get_renderer(self):
+        if self.renderer is None:
+            from app.src.env.rendering.renderer import MicrogridRenderer
+
+            self.renderer = MicrogridRenderer(
+                self.system.components,
+                self.render_mode,
+                grid_limits=(self.system.max_import_kw, self.system.max_export_kw),
+                **self.render_options,
+            )
+        return self.renderer
 
     def _build_action_space(self) -> spaces.Dict:
         """
@@ -168,7 +179,8 @@ class MicrogridEnv(gym.Env):
         self.true_observation = vector
         if self.attacker is not None:
             vector = self.attacker.perturb(vector)
-        return self.codec.unflatten(vector)
+        self._seen_observation = self.codec.unflatten(vector)
+        return self._seen_observation
 
     def _context(self) -> dict:
         return {"time": self.time, "rng": self.np_random, "dt_hours": 1.0}

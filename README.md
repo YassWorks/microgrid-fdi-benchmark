@@ -55,7 +55,7 @@ uv run python -m app.scripts.evaluate --out results/quick \
 uv run python -m app.main
 ```
 
-The live view shows the power flows of every hour and the decisions of the controller:
+The live view shows the bus as a bar with everything that feeds it above everything that draws from it, next to the real sensor readings and the ones the controller received ([controls](docs/simulator.md#live-view)):
 
 ![Live view of the simulated microgrid](paper/figures/live_view.png)
 
