@@ -63,24 +63,28 @@ class Geometry:
 
 def nice_ceiling(value: float) -> float:
     """Smallest round axis limit that holds ``value``."""
-    limits = (50, 100, 150, 200, 300, 400)
+    limits = (50, 100, 150, 200, 250, 300, 400)
     factor = 1
     while value > limits[-1] * factor:
         factor *= 10
-        limits = (50, 60, 80, 100, 150, 200, 300, 400)
+        limits = (50, 60, 80, 100, 150, 200, 250, 300, 400)
     return next(limit * factor for limit in limits if value <= limit * factor)
 
 
 def tick_count(limit: float) -> int:
     """Number of equal parts of an axis that gives round tick values."""
-    return {"5": 5, "3": 3, "6": 3}.get(str(limit)[0], 3 if "15" in str(limit) else 4)
+    digits = f"{limit:.0f}".rstrip("0")
+    return {"5": 5, "25": 5, "3": 3, "6": 3, "15": 3}.get(digits, 4)
 
 
 def compute_geometry(layout: Layout, devices: list[Device]) -> Geometry:
     px, area = layout.px, layout.diagram
     full = area.h >= px(420)
-    card_h, bus_h = px(122 if full else 92), px(112 if full else 88)
-    feeder = max(px(18), min(px(220), (area.h - 2 * card_h - bus_h) // 2))
+    card_h = px(122 if full else 92)
+    # The bus is the main thing to read, so it gets a third of the free height
+    free = area.h - 2 * card_h
+    bus_h = max(px(88), min(px(190), free // 3))
+    feeder = max(px(18), min(px(180), (free - bus_h) // 2))
     height = 2 * (card_h + feeder) + bus_h
     block = Rect(area.x, area.y + max(0, (area.h - height) // 2), area.w, height)
 
@@ -107,8 +111,7 @@ def card_caption(device: Device, demand: float) -> tuple[str, bool]:
         return f"of {device.limit_kw:.0f} kW", False
     if device.kind == "battery":
         if device.overridden:
-            verb = "discharge" if device.requested > 0 else "charge"
-            return f"asked {verb} {abs(device.requested):.0f}", True
+            return f"{device.soc:.0%}, asked {abs(device.requested):.0f} kW", True
         words = {"charge": "charging", "discharge": "discharging"}
         word = state_word(device)
         return f"{device.soc:.0%}, {words.get(word, word)}", False
@@ -322,9 +325,10 @@ def draw_bus(
 
     label_w = px(112)
     x0, width = bus.x + label_w, bus.w - label_w - px(18)
-    strip_h = px(28)
-    top = Rect(x0, bus.y + px(14), width, strip_h)
-    bottom = Rect(x0, bus.bottom - px(14) - strip_h, width, strip_h)
+    inset = max(px(12), round(bus.h * 0.12))
+    strip_h = (bus.h - 2 * inset - px(28)) // 2
+    top = Rect(x0, bus.y + inset, width, strip_h)
+    bottom = Rect(x0, bus.bottom - inset - strip_h, width, strip_h)
     sources, sinks = strip_segments(snapshot)
 
     supplied = sum(v for key, v in sources if key != "in:unserved")
@@ -361,6 +365,7 @@ def draw_bus(
         )
 
     tooltips = []
+    end = 0.0
     for strip, segments in ((top, sources), (bottom, sinks)):
         total = sum(v for _, v in segments)
         x = float(strip.x)
@@ -378,7 +383,38 @@ def draw_bus(
                     [_segment_name(key), f"{value:.1f} kW, {share:.0%} of this strip"],
                 )
             )
+        end = x
+    if snapshot.charging_cut > IDLE_KW:
+        tooltips.append(
+            _draw_charging_cut(surface, layout, theme, bottom, end, snapshot, scale_kw)
+        )
     return tooltips
+
+
+def _draw_charging_cut(
+    surface: pygame.Surface,
+    layout: Layout,
+    theme: Theme,
+    strip: Rect,
+    end: float,
+    snapshot: Snapshot,
+    scale_kw: float,
+) -> Tooltip:
+    """Charging that the interlock stopped: past the end of the strip, not part of the balance."""
+    px, cut = layout.px, snapshot.charging_cut
+    rect = Rect(round(end), strip.y, max(2, round(cut / scale_kw * strip.w)), strip.h)
+    color = theme.kinds["battery"]
+    pale = mix(theme.surface, color, 0.15)
+    hatched_rect(surface, rect, px(10), mix(theme.surface, color, 0.5), pale)
+    text, x = f"Charging cut  {cut:.1f}", rect.right + px(10)
+    w = text_width(text, px(13), True)
+    if x + w <= strip.right:
+        surface.fill(theme.surface, (x - px(4), rect.y, w + px(8), rect.h))
+        draw_text(surface, text, (x, rect.centery), px(13), theme.warning, bold=True)
+    return rect, [
+        "Charging cut by the protection",
+        f"{cut:.1f} kW, to avoid shedding load",
+    ]
 
 
 def _segment_name(key: str) -> str:
@@ -431,4 +467,7 @@ def _draw_segment(
     if kind == "unserved":
         text = f"{name}  {value:.1f}"
         pos = (rect.right + px(10), rect.centery)
+        w = text_width(text, px(13), True)
+        # Clear the scale line behind the label
+        surface.fill(theme.surface, (pos[0] - px(4), rect.y, w + px(8), rect.h))
         draw_text(surface, text, pos, px(13), theme.critical, bold=True)

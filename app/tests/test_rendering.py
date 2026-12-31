@@ -2,6 +2,7 @@
 
 import os
 import time
+from dataclasses import replace
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
@@ -16,6 +17,8 @@ from app.src.env.rendering.diagram import (
     tick_count,
 )
 from app.src.env.rendering.layout import compute_layout
+from app.src.env.rendering.palette import DARK
+from app.src.env.rendering.panels import status
 from app.src.env.rendering.snapshot import build_snapshot
 from app.src.env.rendering.widgets import Playback
 from app.src.factory import build_attacker, build_env, describe_run
@@ -155,6 +158,15 @@ def test_export_curtailment_is_shared_between_generators(make_env):
     assert sum(v for _, v in sources) == pytest.approx(sum(v for _, v in sinks))
 
 
+def test_status_names_the_worst_problem_first(make_env):
+    env = make_env()
+    env.step({})
+    calm = env.renderer.snapshot
+    cut = replace(calm, charging_cut=12.0)
+    assert "cut charging by 12 kW" in status(cut, DARK)[0]
+    assert "Shedding 3.0 kW" in status(replace(cut, unserved=3.0), DARK)[0]
+
+
 # --- Layout
 
 
@@ -186,7 +198,16 @@ def test_narrow_window_merges_devices_and_keeps_the_total(make_env):
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(0, 50), (50, 50), (164, 200), (301, 400), (401, 500), (600, 600), (1200, 1500)],
+    [
+        (0, 50),
+        (50, 50),
+        (164, 200),
+        (301, 400),
+        (236, 250),
+        (401, 500),
+        (600, 600),
+        (1200, 1500),
+    ],
 )
 def test_nice_ceiling_holds_the_value(value, expected):
     limit = nice_ceiling(value)
@@ -195,6 +216,17 @@ def test_nice_ceiling_holds_the_value(value, expected):
 
 
 # --- Rendering
+
+
+def test_charging_cut_by_the_interlock_is_drawn(make_env):
+    env = make_env()
+    env.step({})
+    renderer = env.renderer
+    before = env.render()
+    renderer.snapshot = replace(renderer.snapshot, charging_cut=20.0)
+    renderer.history[-1] = renderer.snapshot
+    renderer._invalidate()
+    assert not np.array_equal(before, env.render())
 
 
 @pytest.mark.parametrize("size", [*SIZES, (200, 150), (1, 1)])
@@ -302,9 +334,9 @@ def test_closing_the_window_ends_the_run(window):
 
 def test_describe_run():
     bias = {"type": "bias", "mode": "optimistic", "epsilon": 0.1}
-    assert describe_run("mpc", None) == "mpc, no attack"
-    assert describe_run("mpc", {"type": "none"}) == "mpc, no attack"
-    assert describe_run("mpc", bias) == "mpc, optimistic bias attack up to 10%"
+    assert describe_run("mpc", None) == "MPC, no attack"
+    assert describe_run("mpc", {"type": "none"}) == "MPC, no attack"
+    assert describe_run("mpc", bias) == "MPC, optimistic bias attack up to 10%"
 
 
 def test_live_screenshot_saves_a_frame(config, tmp_path):

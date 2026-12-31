@@ -36,14 +36,17 @@ def interface_scale(size: tuple[int, int]) -> float:
     return max(0.8, min(2.5, min(size[0] / 1500, size[1] / 900)))
 
 
-def compute_layout(size: tuple[int, int], controls: bool = True) -> Layout:
+def compute_layout(
+    size: tuple[int, int], controls: bool = True, scale: float | None = None
+) -> Layout:
     """
     Wide windows get the panels in a column on the right, tall ones in a row
     under the diagram, and small ones show the diagram alone. Saved frames have
-    no ``controls``, so the body takes their space.
+    no ``controls``, so the body takes their space. ``scale`` replaces the
+    interface scale that follows from the window size.
     """
     w, h = size
-    scale = interface_scale(size)
+    scale = scale or interface_scale(size)
 
     def px(value: float) -> int:
         return max(1, round(value * scale))
@@ -61,7 +64,7 @@ def compute_layout(size: tuple[int, int], controls: bool = True) -> Layout:
     if w >= 1180 * scale and body.h >= 560 * scale:
         side = px(SIDE_PANEL_W)
         diagram.w = body.w - side - gap * 2
-        heights = (px(196), px(164))
+        heights = (px(196), px(150))
         y = body.top
         for height in heights:
             panels.append(Rect(body.right - side, y, side, height))

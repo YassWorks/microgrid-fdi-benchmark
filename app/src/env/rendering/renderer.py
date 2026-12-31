@@ -60,12 +60,14 @@ class MicrogridRenderer:
         grid_limits: tuple[float, float] = (100.0, 100.0),
         caption: str = "",
         theme: str = "dark",
+        ui_scale: float | None = None,
     ):
         self.components = components
         self.render_mode = render_mode
         self.grid_limits = grid_limits
         self.caption = caption
         self.theme_name = theme
+        self.ui_scale = ui_scale
 
         pygame.font.init()
         if render_mode == "human":
@@ -209,7 +211,7 @@ class MicrogridRenderer:
                 self._phase += elapsed * 1.6
             geometry = compute_geometry(layout, self.snapshot.devices)
             draw_feeders(self.screen, layout, theme, geometry, self._shown, self._phase)
-            peak = max(sum(s.sinks.values()) for s in self.history)
+            peak = max(sum(s.sinks.values()) + s.charging_cut for s in self.history)
             tooltips += draw_bus(
                 self.screen,
                 layout,
@@ -231,7 +233,7 @@ class MicrogridRenderer:
 
     def _layout(self) -> Layout:
         live = self.render_mode == "human"
-        return compute_layout(self.screen.get_size(), controls=live)
+        return compute_layout(self.screen.get_size(), live, self.ui_scale)
 
     def _draw_static(self, layout) -> None:
         """Draw what stays the same until the next hour or window change."""

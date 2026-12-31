@@ -27,6 +27,11 @@ def money(value: float) -> str:
 def status(snapshot: Snapshot, theme: Theme) -> tuple[str, tuple]:
     if snapshot.unserved > IDLE_KW:
         return f"Shedding {snapshot.unserved:.1f} kW", theme.critical
+    if snapshot.charging_cut > IDLE_KW:
+        return (
+            f"Protection cut charging by {snapshot.charging_cut:.0f} kW",
+            theme.warning,
+        )
     grid = next(d for d in snapshot.devices if d.kind == "grid")
     if abs(grid.power) >= AT_LIMIT * grid.limit_kw:
         return "Grid at its limit", theme.warning
@@ -246,6 +251,12 @@ def draw_history(
     area = _panel(surface, layout, theme, rect, f"Last {span} hours")
     if not history:
         return []
+    if any(s.unserved > IDLE_KW for s in history):
+        w = text_width("Load shed", px(12))
+        x, y = area.right - w, rect.y + px(22)
+        draw_text(surface, "Load shed", (x, y), px(12), theme.muted)
+        swatch = Rect(x - px(13), y - px(4), px(8), px(8))
+        rounded_rect(surface, swatch, 2, mix(theme.surface, theme.critical, 0.6))
 
     peak = nice_ceiling(max(max(s.demand, s.renewables) for s in history))
     grid_peak = nice_ceiling(max(abs(s.grid_power) for s in history))
@@ -261,7 +272,7 @@ def draw_history(
         (
             "Demand",
             f"{now.demand:.0f} kW",
-            ("wind", "solar"),
+            ("solar", "wind"),
             0.0,
             [
                 (renewables, wind, kinds["solar"], False),
@@ -299,7 +310,7 @@ def draw_history(
             swatch = Rect(x, y - px(4), px(8), px(8))
             rounded_rect(surface, swatch, 2, kinds[kind])
             x = swatch.right + px(5)
-            x += draw_text(surface, kind, (x, y), px(12), theme.muted)
+            x += draw_text(surface, kind.capitalize(), (x, y), px(12), theme.muted)
         draw_text(
             surface,
             value,

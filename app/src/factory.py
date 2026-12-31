@@ -86,8 +86,12 @@ def build_ems(config: dict, name: str) -> BaseEMS:
     raise ValueError(f"Unknown controller type '{kind}'")
 
 
+CONTROLLER_LABELS = {"mpc": "MPC", "mpc_robust": "Robust MPC"}
+
+
 def describe_run(controller: str, attack: dict | None) -> str:
     """One line for the live view: which controller runs against which attack."""
+    controller = CONTROLLER_LABELS.get(controller, controller)
     if not attack or attack.get("type", "none") == "none":
         return f"{controller}, no attack"
     kind = {"bias": f"{attack.get('mode', 'optimistic')} bias", "rl": "learned"}.get(

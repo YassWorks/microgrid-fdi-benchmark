@@ -70,6 +70,7 @@ class Snapshot:
     sources: dict[str, float]
     sinks: dict[str, float]
     unserved: float
+    charging_cut: float
     price: float
     costs: dict[str, float]
     profit: float
@@ -189,6 +190,8 @@ def build_snapshot(
             "spilled": scalar(out["spilled_kwh"]),
         },
         unserved=scalar(out["unserved_kwh"]),
+        # Only plants with a charge interlock report this
+        charging_cut=scalar(out.get("interlock_kwh", 0.0)),
         price=scalar(out["price"]),
         costs={
             "Energy": scalar(out["energy_cost"]),

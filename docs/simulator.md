@@ -78,7 +78,7 @@ A nested dict of readings, each a float32 array of shape (1,):
 
 `uv run python -m app.main` opens a window with the controller and attacker named under `live` in `config.yml`.
 
-- **Bus**: the wide bar. Its upper strip shows what feeds the bus and its lower strip what draws from it, on one kW scale. Both strips end at the same place. When supply falls short, the missing part of the upper strip is hatched red.
+- **Bus**: the wide bar. Its upper strip shows what feeds the bus and its lower strip what draws from it, on one kW scale. Both strips end at the same place. When supply falls short, the missing part of the upper strip is hatched red. Charging that the protection of the plant stopped is hatched green past the end of the lower strip.
 - **Feeders**: one band per device, as wide as its power, with arrows in the direction of the flow. A paler band behind it shows a request that the device could not follow. Curtailment at the export limit is decided for the generation as a whole, so the view shares it between the generators in proportion to their power.
 - **What the controller sees**: totals of the real readings and of the ones the controller based this hour on. "Falsified by up to" is the largest relative error on a single sensor.
 - **Hour**: the start of the dispatched hour. All flows, prices and costs belong to it.
