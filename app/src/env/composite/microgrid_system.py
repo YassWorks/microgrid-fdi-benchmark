@@ -36,6 +36,9 @@ class MicrogridSystem:
     Hourly cost in $:
         price * P_grid + grid_fee * |P_grid| + battery_wear * sum|P_battery|
         + value_of_lost_load * P_unserved
+
+    ``idle_cost`` in the step output is the cost of the same hour with every
+    battery idle.
     """
 
     def __init__(
@@ -112,6 +115,14 @@ class MicrogridSystem:
         spilled = surplus - curtailed
         p_grid = float(np.clip(grid_need, -self.max_export_kw, self.max_import_kw))
 
+        idle_need = p_load - p_gen
+        idle_grid = float(np.clip(idle_need, -self.max_export_kw, self.max_import_kw))
+        idle_cost = (
+            price * idle_grid
+            + self.grid_fee * abs(idle_grid)
+            + self.value_of_lost_load * max(0.0, idle_need - self.max_import_kw)
+        )
+
         energy_cost = price * p_grid
         grid_fee = self.grid_fee * abs(p_grid)
         battery_wear = self.battery_wear * battery_throughput
@@ -134,6 +145,7 @@ class MicrogridSystem:
             "unserved_cost": unserved_cost,
             "operating_cost": energy_cost + grid_fee + battery_wear,
             "cost": energy_cost + grid_fee + battery_wear + unserved_cost,
+            "idle_cost": idle_cost,
             "component_results": results,
         }
 

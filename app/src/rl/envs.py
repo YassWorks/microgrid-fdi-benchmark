@@ -28,12 +28,17 @@ class ControlEnv(gym.Env):
     """
     Controller training view of a MicrogridEnv: flat observation vector in
     ``codec`` order, one action in [-1, 1] per battery, reward = minus cost.
+
+    With ``relative`` the cost of the same hour with idle batteries is
+    subtracted. That part depends on weather, load and price only, so the best
+    policy stays the same and the reward has far less noise.
     """
 
     metadata: ClassVar[dict] = {"render_modes": []}
 
-    def __init__(self, env: MicrogridEnv):
+    def __init__(self, env: MicrogridEnv, relative: bool = False):
         self.env = env
+        self.relative = relative
         self.observation_space = spaces.Box(
             env.codec.low, env.codec.high, dtype=np.float32
         )
@@ -44,9 +49,11 @@ class ControlEnv(gym.Env):
         return self.env.codec.flatten(obs), info
 
     def step(self, action):
-        obs, reward, terminated, truncated, _ = self.env.step(
+        obs, reward, terminated, truncated, info = self.env.step(
             battery_action(self.env, action)
         )
+        if self.relative:
+            reward += info["idle_cost"]
         return self.env.codec.flatten(obs), reward, terminated, truncated, {}
 
 
@@ -68,16 +75,24 @@ class AttackEnv(gym.Env):
     Observation: the true readings as a flat vector. Action: one value in
     [-1, 1] per sensor reading (the relative error, in units of ``epsilon``).
     Each step falsifies the current readings, lets the victim act on them and
-    returns the victim's hourly cost as the reward.
+    returns the victim's hourly cost as the reward, relative to idle batteries
+    with ``relative`` (see ``ControlEnv``).
     """
 
     metadata: ClassVar[dict] = {"render_modes": []}
 
-    def __init__(self, env: MicrogridEnv, victim: BaseEMS, epsilon: float):
+    def __init__(
+        self,
+        env: MicrogridEnv,
+        victim: BaseEMS,
+        epsilon: float,
+        relative: bool = False,
+    ):
         if env.attacker is not None:
             raise ValueError("AttackEnv needs an env without an attacker")
         self.env = env
         self.victim = victim
+        self.relative = relative
         self._puppet = _Puppet(epsilon, len(env.codec.sensor_idx))
         self._puppet.bind(env.codec)
 
@@ -97,5 +112,7 @@ class AttackEnv(gym.Env):
         self._puppet.next_direction = np.asarray(action, dtype=np.float32).reshape(-1)
         attacked = self._puppet.perturb(self.env.true_observation)
         victim_action = self.victim.decide(self.env.codec.unflatten(attacked))
-        _, reward, terminated, truncated, _ = self.env.step(victim_action)
+        _, reward, terminated, truncated, info = self.env.step(victim_action)
+        if self.relative:
+            reward += info["idle_cost"]
         return self.env.true_observation, -reward, terminated, truncated, {}

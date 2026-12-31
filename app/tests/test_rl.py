@@ -102,3 +102,33 @@ def test_training_writes_a_validation_curve_and_keeps_the_strongest_attacker(
         ]
     assert [steps for steps, _ in curve] == [30, 60, 90]
     assert saved[-1] == max(curve, key=lambda point: point[1])[0]
+
+
+def test_relative_reward_only_removes_the_cost_of_idle_batteries(config):
+    plain = ControlEnv(build_env(config))
+    relative = ControlEnv(build_env(config), relative=True)
+    plain.reset(seed=3)
+    relative.reset(seed=3)
+    rng = np.random.default_rng(0)
+    gaps = []
+    for _ in range(24):
+        action = rng.uniform(-1, 1, 3).astype(np.float32)
+        gaps.append(relative.step(action)[1] - plain.step(action)[1])
+
+    idle = ControlEnv(build_env(config))
+    idle.reset(seed=3)
+    still = np.zeros(3, dtype=np.float32)
+    costs = [-idle.step(still)[1] for _ in range(24)]
+    np.testing.assert_allclose(gaps, costs, rtol=1e-6)
+
+
+def test_attacker_reward_can_be_measured_against_idle_batteries(config):
+    ems = build_ems(config, "mpc")
+    plain = AttackEnv(build_env(config), ems, 0.1)
+    relative = AttackEnv(build_env(config), build_ems(config, "mpc"), 0.1, True)
+    still = np.zeros(plain.action_space.shape, dtype=np.float32)
+    plain.reset(seed=3)
+    relative.reset(seed=3)
+    cost = plain.step(still)[1]
+    idle = plain.env._last_output["idle_cost"]
+    assert relative.step(still)[1] == pytest.approx(cost - idle)

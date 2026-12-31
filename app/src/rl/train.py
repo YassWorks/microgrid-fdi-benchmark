@@ -109,7 +109,9 @@ def train_controller(
     The validation curve is measured under ``validation_attacker``, which must be
     a separate object from ``attacker`` because both keep state within an episode.
     """
-    env = ControlEnv(build_env(training_config(config), attacker=attacker))
+    env = ControlEnv(
+        build_env(training_config(config), attacker=attacker), relative=True
+    )
     check_env = ControlEnv(
         build_env(training_config(config), attacker=validation_attacker)
     )
@@ -131,7 +133,7 @@ def train_attacker(
     Train a SAC attacker with budget ``epsilon`` against a frozen victim. The
     saved policy is the one that did the most damage on the validation weeks.
     """
-    env = AttackEnv(build_env(training_config(config)), victim, epsilon)
+    env = AttackEnv(build_env(training_config(config)), victim, epsilon, relative=True)
     check_env = AttackEnv(build_env(training_config(config)), victim, epsilon)
     check = Validation(check_env, Path(out), validate_every, 1, keep_best=True)
     _train(env, out, timesteps, seed, None, device, check)
