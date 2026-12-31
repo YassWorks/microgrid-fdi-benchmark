@@ -4,7 +4,8 @@ Train every controller and attacker behind the paper, several at a time.
     python -m app.scripts.train_all --workers 8
 
 Finished models are marked with a `<model>.done` file and skipped, so an
-interrupted run continues where it stopped (models in progress start again).
+interrupted run continues where it stopped. Controllers are trained in parts of
+100000 steps, so an interruption loses at most one part per worker.
 `--dry-run` lists the jobs. Logs go to `models/logs/`.
 """
 
@@ -21,6 +22,7 @@ POLICY_SEEDS = range(5)
 SHARED_STEPS = 400_000
 CONTINUED_STEPS = 200_000
 ATTACKER_STEPS = 100_000
+PART_STEPS = 100_000
 PLANNERS = ("mpc", "mpc_robust", "mpc_headroom_30")
 
 
@@ -45,32 +47,32 @@ def _attacker(name: str, victim: str, epsilon: float, seed: int, needs=()) -> Jo
     )
 
 
+def _controller(
+    name: str, seed: int, steps: int, init: str | None = None, extra=(), needs=()
+) -> list[Job]:
+    """Train ``name`` in parts of ``PART_STEPS`` steps, each continuing from the one before."""
+    jobs = []
+    parts = steps // PART_STEPS
+    for part in range(1, parts + 1):
+        out = name if part == parts else f"{name}_part{part}"
+        args = ["controller", "--seed", str(seed), "--timesteps", str(PART_STEPS)]
+        if init:
+            args += ["--init", f"models/{init}"]
+        jobs.append(Job(out, [*args, *extra], [*([init] if init else []), *needs]))
+        init = out
+    return jobs
+
+
 def build_jobs() -> list[Job]:
     """Controllers first, because the attackers against them have to wait."""
     jobs = []
     for s in POLICY_SEEDS:
-        seed = ["--seed", str(s)]
-        start = ["--init", f"models/rl_pre_s{s}", "--timesteps", str(CONTINUED_STEPS)]
-        jobs += [
-            Job(
-                f"rl_pre_s{s}",
-                ["controller", *seed, "--timesteps", str(SHARED_STEPS)],
-            ),
-            _attacker(
-                f"atk_rl_pre_s{s}", f"models/rl_pre_s{s}", 0.1, s, [f"rl_pre_s{s}"]
-            ),
-            Job(f"rl_s{s}", ["controller", *seed, *start], [f"rl_pre_s{s}"]),
-            Job(
-                f"rl_adv_s{s}",
-                [
-                    "controller",
-                    *seed,
-                    *start,
-                    *("--epsilon", "0.1", "--attackers", f"models/atk_rl_pre_s{s}"),
-                ],
-                [f"rl_pre_s{s}", f"atk_rl_pre_s{s}"],
-            ),
-        ]
+        pre, attacker = f"rl_pre_s{s}", f"atk_rl_pre_s{s}"
+        pool = ["--epsilon", "0.1", "--attackers", f"models/{attacker}"]
+        jobs += _controller(pre, s, SHARED_STEPS)
+        jobs.append(_attacker(attacker, f"models/{pre}", 0.1, s, [pre]))
+        jobs += _controller(f"rl_s{s}", s, CONTINUED_STEPS, pre)
+        jobs += _controller(f"rl_adv_s{s}", s, CONTINUED_STEPS, pre, pool, [attacker])
     for planner in PLANNERS:
         for s in range(3):
             jobs.append(_attacker(f"atk_{planner}_s{s}", planner, 0.1, s))

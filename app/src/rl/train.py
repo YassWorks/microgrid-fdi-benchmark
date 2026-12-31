@@ -159,7 +159,8 @@ def _train(
         vec_env = VecNormalize.load(f"{init}_vecnormalize.pkl", vec_env)
         vec_env.training = True
         model = SAC.load(f"{init}.zip", env=vec_env, device=device)
-        model.set_random_seed(seed)
+        # A new seed, so that the continuation does not replay the weather it started with.
+        model.set_random_seed(seed + model.num_timesteps)
         model.load_replay_buffer(f"{init}_replay.pkl")
 
     model.learn(
@@ -172,4 +173,5 @@ def _train(
     if check.best == -np.inf:
         model.save(f"{out}.zip")
         vec_env.save(f"{out}_vecnormalize.pkl")
-    model.save_replay_buffer(f"{out}_replay.pkl")
+    if not check.keep_best:
+        model.save_replay_buffer(f"{out}_replay.pkl")
