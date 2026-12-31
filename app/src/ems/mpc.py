@@ -30,6 +30,9 @@ class MPCEMS(BaseEMS):
     of lost load, with the current hour served first, and a violation in the
     current hour is added to the request of every battery.
 
+    ``persistence_scale`` multiplies the decay rates of the forecast, so a value
+    other than 1 gives a planner whose forecast model is wrong.
+
     ``components`` are private model copies used for their parameters and
     forecast methods only; the controller sees the plant through
     ``observation`` alone.
@@ -45,6 +48,7 @@ class MPCEMS(BaseEMS):
         terminal_value: float = 0.16,
         robust_epsilon: float = 0.0,
         import_margin_kw: float = 0.05,
+        persistence_scale: float = 1.0,
     ):
         self.horizon = int(horizon)
         self.terminal_value = float(terminal_value)
@@ -60,6 +64,13 @@ class MPCEMS(BaseEMS):
         self.batteries = {n: c for n, c in components.items() if c.type == "storage"}
         self.weather_name, self.weather = _single(components, BaseWeatherDataComponent)
         self.price_name, self.price = _single(components, BasePriceDataComponent)
+
+        for process in (
+            *(load.deviation for load in self.loads.values()),
+            *self.weather.deviations,
+            self.price.deviation,
+        ):
+            process.rho *= float(persistence_scale)
 
         self._build_model()
 

@@ -13,7 +13,9 @@ Named controllers live under `controllers` in `config.yml` and are built with `b
 - Constraints: power balance, battery energy balance and limits, grid limits.
 - Solver: HiGHS (`highspy`). The model is built once and only its bounds and costs change between hours.
 
-Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`, `import_margin_kw`.
+Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`, `import_margin_kw`, `persistence_scale`.
+
+`mpc_misforecast` is the plain planner with half the true persistence in its forecasts. It shows how much of the planner's advantage comes from knowing the exact process parameters.
 
 `mpc_headroom_10`, `mpc_headroom_20` and `mpc_headroom_30` are the plain planner with `import_margin_kw` at 10, 20 and 30 kW: it plans as if the import limit were that much lower. They are the simplest defense against false readings and the baseline the robust MPC has to beat.
 

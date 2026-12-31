@@ -1,0 +1,148 @@
+"""
+Train every controller and attacker behind the paper, several at a time.
+
+    python -m app.scripts.train_all --workers 8
+
+Finished models are marked with a `<model>.done` file and skipped, so an
+interrupted run continues where it stopped (models in progress start again).
+`--dry-run` lists the jobs. Logs go to `models/logs/`.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MODELS = Path("models")
+POLICY_SEEDS = range(5)
+SHARED_STEPS = 400_000
+CONTINUED_STEPS = 200_000
+ATTACKER_STEPS = 100_000
+PLANNERS = ("mpc", "mpc_robust", "mpc_headroom_30")
+
+
+@dataclass
+class Job:
+    name: str
+    args: list[str]
+    needs: list[str] = field(default_factory=list)
+
+    @property
+    def marker(self) -> Path:
+        return MODELS / f"{self.name}.done"
+
+
+def _attacker(name: str, victim: str, epsilon: float, seed: int, needs=()) -> Job:
+    options = {"--victim": victim, "--epsilon": epsilon, "--seed": seed}
+    args = [str(x) for pair in options.items() for x in pair]
+    return Job(
+        name,
+        ["attacker", *args, "--timesteps", str(ATTACKER_STEPS)],
+        list(needs),
+    )
+
+
+def build_jobs() -> list[Job]:
+    """Controllers first, because the attackers against them have to wait."""
+    jobs = []
+    for s in POLICY_SEEDS:
+        seed = ["--seed", str(s)]
+        start = ["--init", f"models/rl_pre_s{s}", "--timesteps", str(CONTINUED_STEPS)]
+        jobs += [
+            Job(
+                f"rl_pre_s{s}",
+                ["controller", *seed, "--timesteps", str(SHARED_STEPS)],
+            ),
+            _attacker(
+                f"atk_rl_pre_s{s}", f"models/rl_pre_s{s}", 0.1, s, [f"rl_pre_s{s}"]
+            ),
+            Job(f"rl_s{s}", ["controller", *seed, *start], [f"rl_pre_s{s}"]),
+            Job(
+                f"rl_adv_s{s}",
+                [
+                    "controller",
+                    *seed,
+                    *start,
+                    *("--epsilon", "0.1", "--attackers", f"models/atk_rl_pre_s{s}"),
+                ],
+                [f"rl_pre_s{s}", f"atk_rl_pre_s{s}"],
+            ),
+        ]
+    for planner in PLANNERS:
+        for s in range(3):
+            jobs.append(_attacker(f"atk_{planner}_s{s}", planner, 0.1, s))
+            jobs.append(_attacker(f"atk_{planner}_e20_s{s}", planner, 0.2, s))
+    for family in ("rl", "rl_adv"):
+        for s in POLICY_SEEDS:
+            victim = f"{family}_s{s}"
+            path = f"models/{victim}"
+            jobs.append(_attacker(f"atk_{victim}", path, 0.1, s, [victim]))
+            for run in range(2):
+                name = f"atk_{family}_e20_s{s}_r{run}"
+                jobs.append(_attacker(name, path, 0.2, 100 * run + s, [victim]))
+    return jobs
+
+
+def run(jobs: list[Job], workers: int) -> list[str]:
+    """Run the jobs that are not done yet and return the names of the failed ones."""
+    env = {**os.environ, "OMP_NUM_THREADS": "1"}
+    (MODELS / "logs").mkdir(parents=True, exist_ok=True)
+    waiting = [job for job in jobs if not job.marker.exists()]
+    total = len(waiting)
+    running: list[tuple[Job, subprocess.Popen]] = []
+    failed: list[str] = []
+    while waiting or running:
+        for job, process in list(running):
+            if process.poll() is None:
+                continue
+            running.remove((job, process))
+            if process.returncode == 0:
+                job.marker.touch()
+            else:
+                failed.append(job.name)
+            left = len(waiting) + len(running)
+            state = "done" if process.returncode == 0 else "FAILED"
+            print(f"[{total - left}/{total}] {job.name} {state}", flush=True)
+        waiting = [job for job in waiting if not set(job.needs) & set(failed)]
+        ready = [
+            job
+            for job in waiting
+            if all((MODELS / f"{name}.done").exists() for name in job.needs)
+        ]
+        if not ready and not running:
+            break
+        for job in ready[: workers - len(running)]:
+            waiting.remove(job)
+            command = [sys.executable, "-m", "app.scripts.train", *job.args]
+            command += ["--out", str(MODELS / job.name)]
+            with open(MODELS / "logs" / f"{job.name}.log", "w") as log:
+                process = subprocess.Popen(
+                    command, stdout=log, stderr=subprocess.STDOUT, env=env
+                )
+            running.append((job, process))
+        time.sleep(2)
+    return failed
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    jobs = build_jobs()
+    if args.dry_run:
+        for job in jobs:
+            print(job.name, "done" if job.marker.exists() else " ".join(job.args))
+        steps = sum(int(job.args[job.args.index("--timesteps") + 1]) for job in jobs)
+        print(f"{len(jobs)} jobs, {steps} steps")
+        return
+    failed = run(jobs, args.workers)
+    if failed:
+        raise SystemExit(f"Failed: {', '.join(failed)}. See models/logs/.")
+
+
+if __name__ == "__main__":
+    main()

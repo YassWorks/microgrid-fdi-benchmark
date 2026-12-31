@@ -121,3 +121,14 @@ def test_robust_mpc_uses_energy_that_the_readings_hide(config):
         _, _, _, _, info = env.step(build_ems(config, "mpc_robust").decide(obs))
         assert info["load_demand"] > 140
         assert info["unserved_kwh"] == 0.0
+
+
+def test_misforecast_planner_decays_deviations_faster_than_the_plant(config):
+    env = build_env(config)
+    obs, _ = env.reset(seed=0)
+    exact = build_ems(config, "mpc")._forecast(obs, 0)
+    wrong = build_ems(config, "mpc_misforecast")._forecast(obs, 0)
+    for right, off in zip(exact[:3], wrong[:3], strict=True):
+        assert off[0] == pytest.approx(right[0])
+        assert not np.allclose(off, right)
+    assert env.system._price.deviation.rho == pytest.approx(0.7)

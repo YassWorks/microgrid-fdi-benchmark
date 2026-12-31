@@ -123,6 +123,10 @@ controllers:
   mpc_headroom_30:
     type: mpc
     import_margin_kw: 30
+  # Plain MPC whose forecasts decay at half the true persistence.
+  mpc_misforecast:
+    type: mpc
+    persistence_scale: 0.5
 
 # Controller and attacker used by the live renderer (`python -m app.main`).
 live:
