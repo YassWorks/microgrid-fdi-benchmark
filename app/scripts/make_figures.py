@@ -24,8 +24,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-# Embed outline fonts. Publishers reject the bitmap-like default (Type 3).
-plt.rcParams["pdf.fonttype"] = 42
+# Embed the font that ships with matplotlib as outlines. Publishers reject Type 3 fonts.
+plt.rcParams.update({"pdf.fonttype": 42, "font.family": "DejaVu Sans"})
 
 FAMILIES = ["rule", "mpc", "mpc_headroom_20", "mpc_robust", "rl", "rl_adv"]
 LABELS = {
@@ -417,7 +417,8 @@ def plot_budget(summary: pd.DataFrame, out: Path) -> None:
         ax.set_ylabel(ylabel, fontsize=7.5, color=INK)
         _style_axes(ax)
     axes[0].set_yscale("symlog", linthresh=1.0)
-    axes[0].set_ylim(bottom=0)
+    axes[0].set_ylim(0, 200)
+    axes[1].set_xticks(sorted(100 * rows["epsilon"].unique()))
     axes[1].set_xlabel(
         "Attack budget $\\varepsilon$ (% of each reading)", fontsize=7.5, color=INK
     )
