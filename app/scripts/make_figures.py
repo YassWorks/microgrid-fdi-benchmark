@@ -1,7 +1,7 @@
 """
 Build the paper's tables, figures and summary files from saved benchmark results.
 
-    python -m app.scripts.make_figures --results results/main --out paper/generated
+    python -m app.scripts.make_figures --results results/main results/margin_30 --out paper/generated
 
 Naming conventions read from `episodes.csv`:
 - controllers: names from `config.yml`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
@@ -122,8 +122,9 @@ def attack_class(row) -> str:
     return "learned" if own else "transfer"
 
 
-def load(results: Path) -> pd.DataFrame:
-    df = pd.read_csv(results / "episodes.csv")
+def load(*results: Path) -> pd.DataFrame:
+    df = pd.concat([pd.read_csv(r / "episodes.csv") for r in results])
+    df = df.drop_duplicates(["controller", "attack", "epsilon", "seed"])
     df["family"] = df["controller"].map(family)
     df["class"] = df.apply(attack_class, axis=1)
     df["operating_cost_per_day"] = df["operating_cost"] / DAYS
@@ -529,13 +530,19 @@ def plot_curves(curves: pd.DataFrame, out: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument("--results", type=Path, default=Path("results/main"))
+    parser.add_argument(
+        "--results",
+        type=Path,
+        nargs="+",
+        default=[Path("results/main"), Path("results/margin_30")],
+        help="Result folders to read together.",
+    )
     parser.add_argument("--out", type=Path, default=Path("paper/generated"))
     parser.add_argument("--epsilon", type=float, default=0.1, help="Reference budget.")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    episodes = load(args.results)
+    episodes = load(*args.results)
     means = scenario_means(episodes)
     means.to_csv(args.out / "scenario_means.csv", index=False)
     summary = family_summary(means, episodes)
@@ -552,7 +559,7 @@ def main() -> None:
     plot_transfer(means, args.epsilon, args.out)
     prices = lost_load_rows(means, args.epsilon)
     prices.to_csv(args.out / "lost_load_price.csv", index=False)
-    curves = args.results / "learning_curves.csv"
+    curves = args.results[0] / "learning_curves.csv"
     if curves.exists():
         plot_curves(pd.read_csv(curves), args.out)
     print(f"Wrote tables and figures to {args.out}")

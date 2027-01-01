@@ -239,6 +239,10 @@ class MPCEMS(BaseEMS):
 
         solver.run()
         if solver.getModelStatus() != highspy.HighsModelStatus.kOptimal:
+            # The warm start from the last hour can stall the solver. Start over.
+            solver.clearSolver()
+            solver.run()
+        if solver.getModelStatus() != highspy.HighsModelStatus.kOptimal:
             raise RuntimeError(f"MPC LP ended with status {solver.getModelStatus()}")
 
         x = solver.getSolution().col_value
