@@ -1,12 +1,16 @@
 """
-Build the paper's tables and figures from saved benchmark results.
+Build the paper's tables, figures and summary files from saved benchmark results.
 
     python -m app.scripts.make_figures --results results/main
 
 Naming conventions read from `episodes.csv`:
-- controllers: `mpc`, `mpc_robust`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
+- controllers: names from `config.yml`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
 - attacks: `none`, `noise`, `bias_optimistic`, `bias_pessimistic`,
-  `models/atk_<controller>[_e<budget in %>]_s<seed>`
+  `models/atk_<controller>_r<run>`, and `models/atk_rl_pre_s<seed>`
+  from the adversarial training
+
+Intervals are 95% bootstrap intervals over episode seeds and, for the SAC
+families, over training seeds as well.
 """
 
 import argparse
@@ -20,22 +24,31 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-FAMILIES = ["mpc", "mpc_robust", "rl", "rl_adv"]
+# Embed the font that ships with matplotlib as outlines. Publishers reject Type 3 fonts.
+plt.rcParams.update({"pdf.fonttype": 42, "font.family": "DejaVu Sans"})
+
+FAMILIES = ["rule", "mpc", "mpc_headroom_20", "mpc_robust", "rl", "rl_adv"]
 LABELS = {
+    "rule": "Rule",
     "mpc": "MPC",
+    "mpc_headroom_20": "Margin MPC",
     "mpc_robust": "Robust MPC",
     "rl": "SAC",
     "rl_adv": "Adv. SAC",
 }
 BLUE, ORANGE, INK, MUTED = "#257de0", "#f47230", "#191919", "#666666"
 STYLE = {
+    "rule": {"color": MUTED, "linestyle": "-.", "marker": "D", "mfc": "white"},
     "mpc": {"color": BLUE, "linestyle": "-", "marker": "o", "mfc": BLUE},
+    "mpc_headroom_20": {"color": BLUE, "linestyle": ":", "marker": "^", "mfc": "white"},
     "mpc_robust": {"color": BLUE, "linestyle": "--", "marker": "o", "mfc": "white"},
     "rl": {"color": ORANGE, "linestyle": "-", "marker": "s", "mfc": ORANGE},
     "rl_adv": {"color": ORANGE, "linestyle": "--", "marker": "s", "mfc": "white"},
 }
 SCRIPTED = ["noise", "bias_optimistic", "bias_pessimistic"]
 DAYS = 30
+# Prices of lost load ($ per kWh) in the sensitivity table. Training used $10.
+LOST_LOAD_PRICES = [1, 2, 5, 10, 20]
 METRICS = [
     "operating_cost_per_day",
     "total_cost_per_day",
@@ -44,19 +57,34 @@ METRICS = [
     "loss_of_load_hours",
     "mean_soc",
 ]
-# Design budget of every planner in the robust MPC sensitivity table.
-ROBUST_DESIGNS = {
-    "mpc": 0.0,
-    "mpc_robust_05": 0.05,
-    "mpc_robust": 0.1,
-    "mpc_robust_20": 0.2,
+# Protections sized for a 20% budget, below the families in the main table.
+VARIANTS = {
+    "mpc_headroom_30": "Margin MPC, $30\\kw$",
+    "mpc_robust_20": "Robust MPC, $\\eps_r=0.2$",
 }
-# Attack classes behind each column of the summary and of the main table.
+# Families whose cost under their own strongest attack is compared month by month.
+GAPS = [
+    ("mpc_headroom_20", "mpc"),
+    ("mpc_headroom_20", "mpc_robust"),
+    ("mpc_headroom_20", "rule"),
+    ("mpc_headroom_30", "mpc_headroom_20"),
+    ("mpc_robust_20", "mpc_headroom_20"),
+    ("mpc_robust_20", "mpc_headroom_30"),
+    ("mpc_misforecast", "mpc"),
+    ("rl_adv", "mpc_robust_20"),
+    ("rl", "mpc"),
+    ("rl", "mpc_headroom_20"),
+    ("rl_adv", "mpc_headroom_20"),
+    ("rl_adv", "rl"),
+]
+# Attack classes behind each column of the summary and of the tables.
 COLUMNS = {
     "clean": ["none"],
     "noise": ["noise"],
     "bias": ["bias"],
+    "scripted": ["noise", "bias"],
     "learned": ["learned"],
+    "transfer": ["transfer"],
     "strongest": ["noise", "bias", "learned", "transfer"],
 }
 
@@ -71,26 +99,29 @@ def training_seed(name: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def attack_target(attack: str) -> str | None:
-    """Family a learned attacker was trained against, or None for scripted attacks."""
-    match = re.match(r"atk_(.+?)(_e\d+)?_s\d+$", Path(attack).name)
+def attack_victim(attack: str) -> str | None:
+    """Controller a learned attacker was trained against, or None for scripted attacks."""
+    name = Path(attack).name
+    match = re.match(r"atk_(.+)_r\d+$", name) or re.match(r"atk_(.+)$", name)
     return match.group(1) if match else None
+
+
+def attack_target(attack: str) -> str | None:
+    """Family of the controller a learned attacker was trained against."""
+    victim = attack_victim(attack)
+    return family(victim) if victim else None
 
 
 def attack_class(row) -> str:
     """
-    ``learned``: the attacker was trained against this very controller (for SAC
-    controllers, the model with the same training seed). ``transfer``: it was
-    trained against another controller.
+    ``learned``: the attacker was trained against this very controller.
+    ``transfer``: it was trained against another one.
     """
     if row["attack"] in ("none", "noise"):
         return row["attack"]
     if row["attack"].startswith("bias"):
         return "bias"
-    if attack_target(row["attack"]) != row["family"]:
-        return "transfer"
-    seed = training_seed(row["controller"])
-    own = seed is None or seed == training_seed(row["attack"])
+    own = attack_victim(row["attack"]) == Path(row["controller"]).name
     return "learned" if own else "transfer"
 
 
@@ -116,12 +147,40 @@ def strongest(means: pd.DataFrame, classes: list[str]) -> pd.DataFrame:
     return pool.loc[idx]
 
 
-def family_summary(means: pd.DataFrame) -> pd.DataFrame:
+def bootstrap_interval(values: np.ndarray, draws: int = 5000) -> tuple[float, float]:
+    """
+    95% interval of the mean of ``values`` (controller instances by episodes).
+
+    Instances and episodes are both resampled with replacement. All instances
+    share the drawn episodes, because they ran on the same seeds.
+    """
+    rng = np.random.default_rng(0)
+    rows = rng.integers(values.shape[0], size=(draws, values.shape[0]))
+    columns = rng.integers(values.shape[1], size=(draws, values.shape[1]))
+    means = values[rows[:, :, None], columns[:, None, :]].mean(axis=(1, 2))
+    low, high = np.percentile(means, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def add_intervals(stats: pd.DataFrame, picked: pd.DataFrame, episodes: pd.DataFrame):
+    """Add ``<metric>_low`` and ``<metric>_high`` for the attacks in ``picked``."""
+    keys = ["controller", "attack", "epsilon"]
+    rows = episodes.merge(picked[keys], on=keys)
+    for (fam, epsilon), group in rows.groupby(["family", "epsilon"]):
+        for metric in METRICS:
+            values = group.pivot(index="controller", columns="seed", values=metric)
+            low, high = bootstrap_interval(values.to_numpy(dtype=float))
+            stats.loc[(fam, epsilon), f"{metric}_low"] = low
+            stats.loc[(fam, epsilon), f"{metric}_high"] = high
+
+
+def family_summary(means: pd.DataFrame, episodes: pd.DataFrame) -> pd.DataFrame:
     """
     One row per family, budget and column of ``COLUMNS``. Every controller
     instance of the family enters with its costliest attack of that column;
     each metric gets the mean, sample standard deviation, minimum and maximum
-    over the instances (training seeds), and ``n`` counts them.
+    over the instances (training seeds) and a bootstrap interval of the mean,
+    and ``n`` counts the instances.
     """
     parts = []
     for column, classes in COLUMNS.items():
@@ -130,16 +189,65 @@ def family_summary(means: pd.DataFrame) -> pd.DataFrame:
         stats = grouped[METRICS].agg(["mean", "std", "min", "max"])
         stats.columns = [f"{metric}_{stat}" for metric, stat in stats.columns]
         stats.insert(0, "n", grouped.size())
+        add_intervals(stats, picked, episodes)
         parts.append(stats.reset_index().assign(column=column))
     summary = pd.concat(parts, ignore_index=True)
     lead = ["family", "column", "epsilon", "n"]
     return summary[lead + [c for c in summary.columns if c not in lead]]
 
 
-# --- Table
+def paired_gaps(
+    means: pd.DataFrame, episodes: pd.DataFrame, column: str = "strongest"
+) -> pd.DataFrame:
+    """
+    Difference in total cost per day between two families, each under its own
+    costliest attack of ``column``, with a 95% bootstrap interval. Both families ran on the
+    same episode seeds, so every draw uses the same months for both.
+    """
+    picked = pd.concat(strongest(means, COLUMNS[c]) for c in ("clean", column))
+    keys = ["controller", "attack", "epsilon"]
+    rows = episodes.merge(picked[keys], on=keys)
+    costs = {
+        key: group.pivot(
+            index="controller", columns="seed", values="total_cost_per_day"
+        ).to_numpy(dtype=float)
+        for key, group in rows.groupby(["family", "epsilon"])
+    }
+    gaps = []
+    for first, second in GAPS:
+        for epsilon in sorted(rows["epsilon"].unique()):
+            if (first, epsilon) not in costs or (second, epsilon) not in costs:
+                continue
+            a, b = costs[first, epsilon], costs[second, epsilon]
+            rng = np.random.default_rng(0)
+            months = rng.integers(a.shape[1], size=(5000, a.shape[1]))
+            draws = [
+                x[
+                    rng.integers(len(x), size=(5000, len(x)))[:, :, None],
+                    months[:, None],
+                ]
+                for x in (a, b)
+            ]
+            spread = draws[0].mean(axis=(1, 2)) - draws[1].mean(axis=(1, 2))
+            low, high = np.percentile(spread, [2.5, 97.5])
+            gaps.append(
+                {
+                    "first": first,
+                    "second": second,
+                    "attacks": column,
+                    "epsilon": epsilon,
+                    "gap": a.mean() - b.mean(),
+                    "low": low,
+                    "high": high,
+                }
+            )
+    return pd.DataFrame(gaps)
+
+
+# --- Tables
 
 # Energy not served (kWh) from which a table cell is shaded, with the LaTeX colour.
-ENS_SHADES = [(100.0, "enshigh"), (10.0, "ensmid")]
+ENS_SHADES = [(50.0, "enshigh"), (10.0, "ensmid")]
 
 
 def _shade(ens: float) -> str:
@@ -150,83 +258,107 @@ def _shade(ens: float) -> str:
     return ""
 
 
-def _cell(row: pd.DataFrame, metric: str, digits: int) -> str:
-    if row.empty:
-        return "--"
-    mean, std = row[f"{metric}_mean"].iloc[0], row[f"{metric}_std"].iloc[0]
-    if np.isnan(std):
-        return f"{mean:.{digits}f}"
-    return f"{mean:.{digits}f} \\,{{\\scriptsize$\\pm${std:.{digits}f}}}"
+def _number(value: float) -> str:
+    return f"{value:.1f}".replace("-", "$-$")
 
 
-def write_table(summary: pd.DataFrame, epsilon: float, out: Path) -> None:
-    here = np.isclose(summary["epsilon"], epsilon) | (summary["column"] == "clean")
-    at = summary[here]
+def _table_rows(present: set[str]) -> list[tuple[str, str] | None]:
+    """Families and variants in ``present`` with their labels, None for the rule between them."""
+    families = [(f, LABELS[f]) for f in FAMILIES if f in present]
+    variants = [(v, label) for v, label in VARIANTS.items() if v in present]
+    return [*families, None, *variants] if variants else families
+
+
+def write_table(summary: pd.DataFrame, out: Path) -> None:
+    """Total cost and energy not served at every budget, under the strongest attack."""
+    rows = summary[summary["column"].isin(["clean", "strongest"])]
+    budgets = sorted(rows["epsilon"].unique())
+    n = len(budgets)
+    head = " & ".join(f"{100 * b:g}\\%" for b in budgets)
     lines = [
-        "\\begin{tabular}{l" + "rr" * len(COLUMNS) + "}",
+        "\\begin{tabular}{l" + "r" * (2 * n) + "}",
         "\\toprule",
-        " & "
-        + " & ".join(
-            f"\\multicolumn{{2}}{{c}}{{{name.capitalize()}}}" for name in COLUMNS
-        )
-        + " \\\\",
-        "".join(
-            f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(COLUMNS))
+        (
+            f" & \\multicolumn{{{n}}}{{c}}{{Total cost (\\$ per day)}}"
+            f" & \\multicolumn{{{n}}}{{c}}{{ENS (kWh per 30 days)}} \\\\"
         ),
-        "Controller" + " & Cost & ENS" * len(COLUMNS) + " \\\\",
+        f"\\cmidrule(lr){{2-{1 + n}}}\\cmidrule(lr){{{2 + n}-{1 + 2 * n}}}",
+        f"Attack budget $\\varepsilon$ & {head} & {head} \\\\",
         "\\midrule",
     ]
-    for fam in FAMILIES:
-        cells = []
-        for column in COLUMNS:
-            row = at[(at["family"] == fam) & (at["column"] == column)]
-            cells.append(_cell(row, "operating_cost_per_day", 1))
-            ens = _cell(row, "unserved_kwh", 1)
-            if not row.empty:
-                ens = _shade(row["unserved_kwh_mean"].iloc[0]) + ens
-            cells.append(ens)
-        lines.append(f"{LABELS[fam]} & " + " & ".join(cells) + " \\\\")
+    for entry in _table_rows(set(rows["family"])):
+        if entry is None:
+            lines.append("\\midrule")
+            continue
+        name, label = entry
+        group = rows[rows["family"] == name].set_index("epsilon")
+        costs, ens = [], []
+        for b in budgets:
+            mean, low, high = (
+                _number(group.loc[b, f"total_cost_per_day_{x}"])
+                for x in ("mean", "low", "high")
+            )
+            costs.append(f"{mean} {{\\scriptsize [{low}, {high}]}}")
+            shed = group.loc[b, "unserved_kwh_mean"]
+            ens.append(f"{_shade(shed)}{shed:.1f}")
+        lines.append(f"{label} & " + " & ".join(costs + ens) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     (out / "table_main.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def design_budget_rows(means: pd.DataFrame) -> pd.DataFrame:
-    """
-    Robust MPC design budgets side by side, each under its costliest attack
-    among those every design faced: the scripted attacks and the attackers
-    trained against the robust MPC. Clean runs carry budget 0.
-    """
-    shared = means["attack"].isin(["none", *SCRIPTED]) | (
-        means["attack"].map(attack_target) == "mpc_robust"
-    )
-    rows = means[shared & means["controller"].isin(ROBUST_DESIGNS)]
-    idx = rows.groupby(["controller", "epsilon"])["total_cost_per_day"].idxmax()
-    picked = rows.loc[idx].copy()
-    picked["design_budget"] = picked["controller"].map(ROBUST_DESIGNS)
-    return picked.sort_values(["design_budget", "epsilon"])
-
-
-def write_design_table(rows: pd.DataFrame, out: Path) -> None:
-    budgets = sorted(rows["epsilon"].unique())
+def write_attack_table(summary: pd.DataFrame, epsilons: list[float], out: Path) -> None:
+    """Total cost by kind of attack, the costliest attack of each kind."""
+    kinds = {
+        "noise": "Noise",
+        "bias": "Bias",
+        "learned": "Own",
+        "transfer": "Transfer",
+    }
+    n = len(kinds)
     lines = [
-        "\\begin{tabular}{l" + "r" * (1 + len(budgets)) + "}",
+        "\\begin{tabular}{l" + "r" * (n * len(epsilons)) + "}",
         "\\toprule",
-        f" & Clean & \\multicolumn{{{len(budgets)}}}{{c}}{{ENS at attack budget $\\varepsilon$}} \\\\",
-        f"\\cmidrule(lr){{3-{2 + len(budgets)}}}",
-        "Design budget $\\varepsilon_r$ & cost & "
-        + " & ".join("0" if b == 0 else f"{b:g}" for b in budgets)
+        "".join(
+            f" & \\multicolumn{{{n}}}{{c}}{{$\\varepsilon={e:g}$}}" for e in epsilons
+        )
         + " \\\\",
+        "".join(
+            f"\\cmidrule(lr){{{2 + i * n}-{1 + (i + 1) * n}}}"
+            for i in range(len(epsilons))
+        ),
+        "Controller" + (" & " + " & ".join(kinds.values())) * len(epsilons) + " \\\\",
         "\\midrule",
     ]
-    for design, group in rows.groupby("design_budget"):
-        clean = group[group["epsilon"] == 0]["operating_cost_per_day"].iloc[0]
-        ens = " & ".join(
-            f"{_shade(value)}{value:.1f}" for value in group["unserved_kwh"]
-        )
-        label = "0 (MPC)" if design == 0 else f"{design:g}"
-        lines.append(f"{label} & {clean:.1f} & {ens} \\\\")
+    for name in [f for f in FAMILIES if f in set(summary["family"])]:
+        cells = []
+        for epsilon in epsilons:
+            at = summary[
+                (summary["family"] == name) & np.isclose(summary["epsilon"], epsilon)
+            ].set_index("column")["total_cost_per_day_mean"]
+            cells += [_number(at[k]) if k in at.index else "--" for k in kinds]
+        lines.append(f"{LABELS[name]} & " + " & ".join(cells) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
-    (out / "table_design.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "table_attacks.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def lost_load_rows(means: pd.DataFrame, epsilon: float) -> pd.DataFrame:
+    """
+    Total cost of every family under its costliest attack at ``epsilon``, for
+    several prices of lost load. Dispatch and attacks stay as they are; the
+    costliest attack is chosen again at every price.
+    """
+    at = means[np.isclose(means["epsilon"], epsilon)]
+    rows = []
+    for price in LOST_LOAD_PRICES:
+        shed = at["unserved_kwh"] / DAYS
+        priced = at.assign(
+            total_cost_per_day=at["operating_cost_per_day"] + price * shed
+        )
+        worst = strongest(priced, COLUMNS["strongest"])
+        for fam, group in worst.groupby("family"):
+            cost = group["total_cost_per_day"].mean()
+            rows.append({"family": fam, "price": price, "total_cost_per_day": cost})
+    return pd.DataFrame(rows)
 
 
 def seed_rows(means: pd.DataFrame) -> pd.DataFrame:
@@ -236,36 +368,6 @@ def seed_rows(means: pd.DataFrame) -> pd.DataFrame:
     picked = rows.loc[idx].copy()
     picked["seed"] = picked["controller"].map(training_seed)
     return picked.sort_values(["seed", "family", "epsilon"])
-
-
-def write_seed_table(rows: pd.DataFrame, out: Path) -> None:
-    budgets = sorted(rows["epsilon"].unique())
-    families = ["rl", "rl_adv"]
-    head = " & ".join("0" if b == 0 else f"{b:g}" for b in budgets)
-    lines = [
-        "\\begin{tabular}{l" + "r" * (len(families) * len(budgets)) + "}",
-        "\\toprule",
-        " & "
-        + " & ".join(
-            f"\\multicolumn{{{len(budgets)}}}{{c}}{{{LABELS[f]}}}" for f in families
-        )
-        + " \\\\",
-        "".join(
-            f"\\cmidrule(lr){{{2 + i * len(budgets)}-{1 + (i + 1) * len(budgets)}}}"
-            for i in range(len(families))
-        ),
-        f"Seed & {head} & {head} \\\\",
-        "\\midrule",
-    ]
-    for seed, group in rows.groupby("seed"):
-        cells = [
-            f"{_shade(value)}{value:.0f}"
-            for fam in families
-            for value in group[group["family"] == fam]["unserved_kwh"]
-        ]
-        lines.append(f"{seed} & " + " & ".join(cells) + " \\\\")
-    lines += ["\\bottomrule", "\\end{tabular}"]
-    (out / "table_seeds.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 # --- Figures
@@ -280,13 +382,13 @@ def _style_axes(ax) -> None:
 
 
 def plot_budget(summary: pd.DataFrame, out: Path) -> None:
-    """Energy not served and operating cost under the strongest attack found, against the budget."""
+    """Energy not served and total cost under the strongest attack found, against the budget."""
     rows = summary[summary["column"].isin(["clean", "strongest"])]
 
     fig, axes = plt.subplots(2, 1, figsize=(3.45, 3.3), sharex=True)
     panels = [
         ("unserved_kwh", "Energy not served\n(kWh per 30 days)"),
-        ("operating_cost_per_day", "Operating cost\n(\\$ per day)"),
+        ("total_cost_per_day", "Total cost\n(\\$ per day)"),
     ]
     for ax, (metric, ylabel) in zip(axes, panels, strict=True):
         for fam in FAMILIES:
@@ -314,7 +416,8 @@ def plot_budget(summary: pd.DataFrame, out: Path) -> None:
         ax.set_ylabel(ylabel, fontsize=7.5, color=INK)
         _style_axes(ax)
     axes[0].set_yscale("symlog", linthresh=1.0)
-    axes[0].set_ylim(bottom=0)
+    axes[0].set_ylim(0, 200)
+    axes[1].set_xticks(sorted(100 * rows["epsilon"].unique()))
     axes[1].set_xlabel(
         "Attack budget $\\varepsilon$ (% of each reading)", fontsize=7.5, color=INK
     )
@@ -322,12 +425,12 @@ def plot_budget(summary: pd.DataFrame, out: Path) -> None:
         *axes[0].get_legend_handles_labels(),
         fontsize=7,
         frameon=False,
-        ncol=4,
+        ncol=3,
         loc="upper center",
         handlelength=2.4,
         columnspacing=1.0,
     )
-    fig.tight_layout(pad=0.4, rect=(0, 0, 1, 0.94))
+    fig.tight_layout(pad=0.4, rect=(0, 0, 1, 0.9))
     fig.savefig(out / "fig_budget.pdf")
     fig.savefig(out / "fig_budget.png", dpi=200)
     plt.close(fig)
@@ -393,6 +496,41 @@ def plot_transfer(means: pd.DataFrame, epsilon: float, out: Path) -> None:
     plt.close(fig)
 
 
+def plot_curves(curves: pd.DataFrame, out: Path) -> None:
+    """Validation cost against training steps: controllers above, attackers below."""
+    fig, axes = plt.subplots(2, 1, figsize=(3.45, 3.6))
+    for name, curve in curves[curves["role"] == "controller"].groupby("model"):
+        fam = family(name)
+        axes[0].plot(
+            curve["timesteps"] / 1000,
+            curve["validation_cost_per_day"],
+            color=MUTED if fam == "rl_pre" else ORANGE,
+            linestyle="--" if fam == "rl_adv" else "-",
+            linewidth=0.9,
+        )
+    axes[0].set_ylabel("Controller cost\n(\\$ per day)", fontsize=7.5, color=INK)
+    attackers = curves[curves["role"] == "attacker"]
+    for name, curve in attackers.groupby("model"):
+        target = attack_target(name) or ""
+        axes[1].plot(
+            curve["timesteps"] / 1000,
+            curve["validation_cost_per_day"].cummax(),
+            color=BLUE if target.startswith("mpc") else ORANGE,
+            linewidth=0.7,
+            alpha=0.7,
+        )
+    axes[1].set_ylabel(
+        "Cost caused by\nattacker (\\$ per day)", fontsize=7.5, color=INK
+    )
+    axes[1].set_xlabel("Training steps (thousands)", fontsize=7.5, color=INK)
+    for ax in axes:
+        _style_axes(ax)
+    fig.tight_layout(pad=0.4)
+    fig.savefig(out / "fig_curves.pdf")
+    fig.savefig(out / "fig_curves.png", dpi=200)
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--results", type=Path, default=Path("results/main"))
@@ -404,21 +542,26 @@ def main() -> None:
     args.out = args.out or args.results / "figures"
     args.out.mkdir(parents=True, exist_ok=True)
 
-    means = scenario_means(load(args.results))
+    episodes = load(args.results)
+    means = scenario_means(episodes)
     means.to_csv(args.out / "scenario_means.csv", index=False)
-    summary = family_summary(means)
+    summary = family_summary(means, episodes)
     summary.to_csv(args.out / "family_summary.csv", index=False)
-    write_table(summary, args.epsilon, args.out)
+    gaps = [
+        paired_gaps(means, episodes, column)
+        for column in ("strongest", "scripted", "learned", "transfer")
+    ]
+    pd.concat(gaps).to_csv(args.out / "paired_gaps.csv", index=False)
+    write_table(summary, args.out)
+    write_attack_table(summary, [args.epsilon, 0.2], args.out)
     plot_budget(summary, args.out)
-    designs = design_budget_rows(means)
-    if designs["controller"].nunique() == len(ROBUST_DESIGNS):
-        designs.to_csv(args.out / "design_budget.csv", index=False)
-        write_design_table(designs, args.out)
-    seeds = seed_rows(means)
-    if not seeds.empty:
-        seeds.to_csv(args.out / "sac_seeds.csv", index=False)
-        write_seed_table(seeds, args.out)
+    seed_rows(means).to_csv(args.out / "sac_seeds.csv", index=False)
     plot_transfer(means, args.epsilon, args.out)
+    prices = lost_load_rows(means, args.epsilon)
+    prices.to_csv(args.out / "lost_load_price.csv", index=False)
+    curves = args.results / "learning_curves.csv"
+    if curves.exists():
+        plot_curves(pd.read_csv(curves), args.out)
     print(f"Wrote tables and figures to {args.out}")
 
 

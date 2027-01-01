@@ -48,6 +48,7 @@ def test_mpc_beats_doing_nothing(config):
 
 
 def test_robust_mpc_serves_all_load_under_optimistic_bias(config):
+    config["grid"]["charge_interlock"] = False
     config["episode_horizon"] = 168
     plain = run_episode(
         build_env(config, attacker=BiasAttacker(0.1)), build_ems(config, "mpc"), seed=0
@@ -59,6 +60,18 @@ def test_robust_mpc_serves_all_load_under_optimistic_bias(config):
     )
     assert plain["unserved_kwh"] > 1.0
     assert robust["unserved_kwh"] == pytest.approx(0.0, abs=1e-3)
+
+
+def test_headroom_planner_does_not_charge_above_its_lower_limit(config):
+    env = build_env(config)
+    ems = build_ems(config, "mpc_headroom_20")
+    for seed in range(3):
+        obs, _ = env.reset(seed=seed)
+        truncated = False
+        while not truncated:
+            obs, _, _, truncated, info = env.step(ems.decide(obs))
+            if info["battery_power"] < -1e-3:
+                assert info["grid_power"] <= 80 + 1e-2
 
 
 def test_unknown_controller_name_is_rejected(config):
@@ -108,3 +121,14 @@ def test_robust_mpc_uses_energy_that_the_readings_hide(config):
         _, _, _, _, info = env.step(build_ems(config, "mpc_robust").decide(obs))
         assert info["load_demand"] > 140
         assert info["unserved_kwh"] == 0.0
+
+
+def test_misforecast_planner_decays_deviations_faster_than_the_plant(config):
+    env = build_env(config)
+    obs, _ = env.reset(seed=0)
+    exact = build_ems(config, "mpc")._forecast(obs, 0)
+    wrong = build_ems(config, "mpc_misforecast")._forecast(obs, 0)
+    for right, off in zip(exact[:3], wrong[:3], strict=True):
+        assert off[0] == pytest.approx(right[0])
+        assert not np.allclose(off, right)
+    assert env.system._price.deviation.rho == pytest.approx(0.7)

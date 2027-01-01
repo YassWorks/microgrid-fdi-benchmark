@@ -6,6 +6,7 @@ from app.src.attacks.base import BaseAttacker
 from app.src.attacks.scripted import BiasAttacker, NoiseAttacker
 from app.src.ems.base import BaseEMS
 from app.src.ems.mpc import MPCEMS
+from app.src.ems.rule import SelfConsumptionEMS
 from app.src.env.components.external.pricing import PriceData
 from app.src.env.components.external.weather import WeatherData
 from app.src.env.components.generation.solar import SolarProduction
@@ -52,6 +53,8 @@ def build_env(
         costs=config["costs"],
         max_import_kw=config["grid"]["max_import_kw"],
         max_export_kw=config["grid"]["max_export_kw"],
+        charge_interlock=config["grid"].get("charge_interlock", False),
+        backup_discharge=config["grid"].get("backup_discharge", False),
     )
     return MicrogridEnv(
         system=system,
@@ -77,6 +80,8 @@ def build_ems(config: dict, name: str) -> BaseEMS:
             max_export_kw=config["grid"]["max_export_kw"],
             **spec,
         )
+    if kind == "rule":
+        return SelfConsumptionEMS(build_components(config))
     if kind == "rl":
         from app.src.ems.rl import RLEMS
 

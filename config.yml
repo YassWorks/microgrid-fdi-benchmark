@@ -5,6 +5,11 @@ episode_horizon: 720 # hours
 grid:
   max_import_kw: 100
   max_export_kw: 100
+  # Local protection that reduces battery charging before any load is shed.
+  # With false, batteries keep charging while load is shed.
+  charge_interlock: true
+  # Local backup that also discharges the batteries before any load is shed.
+  backup_discharge: false
 
 costs:
   grid_fee_per_kwh: 0.015
@@ -94,7 +99,7 @@ components:
     type: weather
     config: {}
 
-# Named controllers. `type: mpc` takes MPCEMS keyword arguments,
+# Named controllers. `type: mpc` takes MPCEMS keyword arguments, `type: rule` takes none,
 # `type: rl` takes the path of a saved SAC model (without extension).
 controllers:
   mpc:
@@ -109,6 +114,24 @@ controllers:
   mpc_robust_20:
     type: mpc
     robust_epsilon: 0.2
+
+  # Plain MPC that plans with a fixed headroom below the import limit.
+  mpc_headroom_10:
+    type: mpc
+    import_margin_kw: 10
+  mpc_headroom_20:
+    type: mpc
+    import_margin_kw: 20
+  mpc_headroom_30:
+    type: mpc
+    import_margin_kw: 30
+  # Self-consumption rule: no model, no forecast, no training. A reference for the costs.
+  rule:
+    type: rule
+  # Plain MPC whose forecasts decay at half the true persistence.
+  mpc_misforecast:
+    type: mpc
+    persistence_scale: 0.5
 
 # Controller and attacker used by the live renderer (`python -m app.main`).
 live:
