@@ -1,144 +1,166 @@
-"""Radial layout engine with virtual canvas, panning, and zoom."""
+"""Responsive layout: where everything goes for a given window size."""
 
-import math
-from typing import Any
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import pygame
+
+from app.src.env.rendering.snapshot import Device, merge_devices
+
+Rect = pygame.Rect
+
+TOP_KINDS = ("solar", "wind", "grid")
+BOTTOM_KINDS = ("battery", "load")
+
+# Sizes in design pixels, multiplied by the interface scale.
+MIN_CARD_W = 104
+MAX_CARD_W = 210
+SIDE_PANEL_W = 340
+SENSORS_H = 196
+COSTS_H = 150
+MIN_HISTORY_H = 180
+MIN_DIAGRAM_H = 420
+MAX_DIAGRAM_H = 800
 
 
-class RadialLayout:
-    """Places components around a central bus on a large virtual canvas.
+@dataclass(frozen=True)
+class Layout:
+    """Regions of the window. ``panels`` holds only the panels there is room for."""
 
-    The radius auto-scales with the number of physical components so that
-    angular separation is always sufficient to prevent overlap. The caller
-    can pan the camera by adjusting ``camera_offset`` and zoom via ``zoom``.
+    scale: float
+    header: Rect
+    diagram: Rect
+    panels: dict[str, Rect]
+    footer: Rect
+
+    def px(self, value: float) -> int:
+        return max(1, round(value * self.scale))
+
+
+def interface_scale(size: tuple[int, int]) -> float:
+    """Text and controls grow on large windows and shrink a little on small ones."""
+    w, h = size
+    # Upright windows stack everything, so they need less width and more height
+    fit = min(w / 960, h / 1500) if h > w else min(w / 1500, h / 900)
+    return max(0.8, min(2.5, fit))
+
+
+def compute_layout(
+    size: tuple[int, int], controls: bool = True, scale: float | None = None
+) -> Layout:
     """
+    Place the diagram and the panels that fit in a window of ``size`` pixels.
+    Without ``controls``, as in saved frames, the body takes their space.
+    ``scale`` replaces the interface scale that follows from the window size.
+    """
+    w, h = size
+    scale = scale or interface_scale(size)
 
-    def __init__(
-        self,
-        components: dict[str, Any],
-        viewport_size: tuple[int, int] = (1500, 900),
-        virtual_size: tuple[int, int] = (4000, 4000),
-        node_width: int = 200,
-        node_height: int = 140,
-        min_radius: int = 360,
-        margin_per_node: int = 70,
-        zoom: float = 1.0,
-    ):
-        self.components = components
-        self.viewport_w, self.viewport_h = viewport_size
-        self.virtual_w, self.virtual_h = virtual_size
-        self.center = (self.virtual_w // 2, self.virtual_h // 2)
-        self.node_w = node_width
-        self.node_h = node_height
-        self.zoom = zoom
+    def px(value: float) -> int:
+        return max(1, round(value * scale))
 
-        # Physical components only (exclude external data)
-        self.physical = [
-            name for name, comp in components.items() if comp.type != "external"
-        ]
-        self.n = len(self.physical)
+    pad = px(20)
+    header = Rect(pad, px(14), max(1, w - 2 * pad), px(52))
+    footer = Rect(pad, h - px(56), max(1, w - 2 * pad), px(40))
+    top = header.bottom + px(14)
+    end = footer.top - px(12) if controls else h - pad
+    body = Rect(pad, top, header.w, max(1, end - top))
 
-        # Auto-scale radius: arc length between nodes must exceed node footprint
-        circumference_needed = self.n * (self.node_w + margin_per_node * 2)
-        self.radius = max(min_radius, int(circumference_needed / (2 * math.pi)))
+    panels: dict[str, Rect] = {}
+    diagram = body.copy()
+    gap = px(14)
+    if h > w:
+        diagram, panels = _stack(body, px)
+    elif w >= 1180 * scale and body.h >= 560 * scale:
+        side = px(SIDE_PANEL_W)
+        diagram.w = body.w - side - gap * 2
+        y = body.top
+        for name, height in (("sensors", px(SENSORS_H)), ("costs", px(COSTS_H))):
+            panels[name] = Rect(body.right - side, y, side, height)
+            y += height + gap
+        panels["history"] = Rect(body.right - side, y, side, body.bottom - y)
+    elif body.h >= 730 * scale and body.w >= 800 * scale:
+        row = px(250)
+        diagram.h = body.h - row - gap
+        width = (body.w - 2 * gap) // 3
+        panels = {
+            name: Rect(body.left + i * (width + gap), body.bottom - row, width, row)
+            for i, name in enumerate(("sensors", "costs", "history"))
+        }
+    return Layout(scale, header, diagram, panels, footer)
 
-        # Pre-compute node centers (world coords)
-        self.positions: dict[str, tuple[int, int]] = {}
-        if self.n > 0:
-            angle_step = 2 * math.pi / self.n
-            start_angle = -math.pi / 2  # start at top
-            cx, cy = self.center
-            for i, name in enumerate(self.physical):
-                angle = start_angle + i * angle_step
-                x = int(cx + self.radius * math.cos(angle))
-                y = int(cy + self.radius * math.sin(angle))
-                self.positions[name] = (x, y)
 
-        # Bus position
-        self.bus_pos = self.center
+def _stack(body: Rect, px: Callable[[float], int]) -> tuple[Rect, dict[str, Rect]]:
+    """
+    Diagram, sensors, costs and history from top to bottom.
 
-        # Camera offset (for panning) — starts at (0,0); call center_camera()
-        self.camera_offset: tuple[int, int] = (0, 0)
+    Sensors and costs share a row when they fit side by side. The diagram and
+    the history split the height that is left.
+    """
+    gap = px(14)
+    paired = body.w >= px(560)
+    room = body.h - px(MIN_DIAGRAM_H)
+    needs = {"sensors": px(SENSORS_H), "history": px(MIN_HISTORY_H)}
+    if not paired:
+        needs["costs"] = px(COSTS_H)
+    kept = set()
+    for name, height in needs.items():
+        if room < height + gap:
+            break
+        kept.add(name)
+        room -= height + gap
 
-    def set_viewport(self, size: tuple[int, int]) -> None:
-        """Update viewport dimensions (e.g. on window resize)."""
-        self.viewport_w, self.viewport_h = size
+    fixed = sum(needs[name] + gap for name in kept - {"history"})
+    diagram = Rect(body.x, body.y, body.w, body.h - fixed)
+    if "history" in kept:
+        shared = diagram.h - gap
+        diagram.h = max(px(MIN_DIAGRAM_H), min(px(MAX_DIAGRAM_H), shared * 11 // 20))
+        diagram.h = min(diagram.h, shared - px(MIN_HISTORY_H))
 
-    def center_camera(self) -> None:
-        """Set camera offset so the bus is centered in the current viewport."""
-        bx, by = self.bus_pos
-        self.camera_offset = (
-            bx - self.viewport_w // 2,
-            by - self.viewport_h // 2,
-        )
+    panels = {}
+    y = diagram.bottom + gap
+    if "sensors" in kept:
+        w = (body.w - gap) // 2 if paired else body.w
+        panels["sensors"] = Rect(body.x, y, w, px(SENSORS_H))
+        if paired:
+            panels["costs"] = Rect(body.right - w, y, w, px(SENSORS_H))
+        y += px(SENSORS_H) + gap
+    if "costs" in kept:
+        panels["costs"] = Rect(body.x, y, body.w, px(COSTS_H))
+        y += px(COSTS_H) + gap
+    if "history" in kept:
+        panels["history"] = Rect(body.x, y, body.w, body.bottom - y)
+    return diagram, panels
 
-    def world_to_screen(self, pos: tuple[int, int]) -> tuple[int, int]:
-        """Convert a world coordinate to screen coordinate (zoom-aware)."""
-        ox, oy = self.camera_offset
-        vx = self.viewport_w // 2
-        vy = self.viewport_h // 2
-        wx, wy = pos
-        sx = (wx - ox - vx) * self.zoom + vx
-        sy = (wy - oy - vy) * self.zoom + vy
-        return (int(sx), int(sy))
 
-    def screen_to_world(self, pos: tuple[int, int]) -> tuple[int, int]:
-        """Convert a screen coordinate to world coordinate (zoom-aware)."""
-        ox, oy = self.camera_offset
-        vx = self.viewport_w // 2
-        vy = self.viewport_h // 2
-        sx, sy = pos
-        wx = (sx - vx) / self.zoom + ox + vx
-        wy = (sy - vy) / self.zoom + oy + vy
-        return (int(wx), int(wy))
+def fit_devices(
+    devices: list[Device], kinds: tuple[str, ...], width: float, min_card_w: float
+) -> list[Device]:
+    """
+    Devices of one row, in the order of ``kinds``.
 
-    def pan(self, dx: int, dy: int) -> None:
-        """Pan the camera by a world-space delta."""
-        ox, oy = self.camera_offset
-        self.camera_offset = (ox + dx, oy + dy)
+    When the cards would get narrower than ``min_card_w``, the kind with the
+    most devices is merged into one card, until the row fits.
+    """
+    groups = {kind: [d for d in devices if d.kind == kind] for kind in kinds}
+    while sum(map(len, groups.values())) * min_card_w > width:
+        largest = max(groups, key=lambda kind: len(groups[kind]))
+        if len(groups[largest]) <= 1:
+            break
+        groups[largest] = [merge_devices(groups[largest])]
+    return [device for group in groups.values() for device in group]
 
-    def apply_zoom(self, factor: float, screen_pos: tuple[int, int]) -> None:
-        """Zoom in/out keeping the point under the mouse stable.
 
-        ``factor`` > 1.0 zooms in, < 1.0 zooms out.
-        """
-        mx, my = screen_pos
-        vx = self.viewport_w // 2
-        vy = self.viewport_h // 2
-
-        # World point under mouse before zoom
-        wx = (mx - vx) / self.zoom + self.camera_offset[0] + vx
-        wy = (my - vy) / self.zoom + self.camera_offset[1] + vy
-
-        self.zoom *= factor
-        self.zoom = max(0.3, min(3.0, self.zoom))
-
-        # After zoom, adjust offset so the same world point stays under mouse
-        new_ox = wx - vx - (mx - vx) / self.zoom
-        new_oy = wy - vy - (my - vy) / self.zoom
-        self.camera_offset = (int(new_ox), int(new_oy))
-
-    def get_node_rect(self, name: str) -> tuple[int, int, int, int] | None:
-        """Return (x, y, w, h) in screen coords for a component node."""
-        if name not in self.positions:
-            return None
-        wx, wy = self.positions[name]
-        sx, sy = self.world_to_screen((wx, wy))
-        w = int(self.node_w * self.zoom)
-        h = int(self.node_h * self.zoom)
-        return (
-            sx - w // 2,
-            sy - h // 2,
-            w,
-            h,
-        )
-
-    def get_bus_rect(self, bus_size: int = 80) -> tuple[int, int, int, int]:
-        """Return (x, y, w, h) in screen coords for the bus node."""
-        sx, sy = self.world_to_screen(self.bus_pos)
-        s = int(bus_size * self.zoom)
-        return (
-            sx - s // 2,
-            sy - s // 2,
-            s,
-            s,
-        )
+def card_rects(
+    count: int, row: Rect, card_h: int, gap: int, max_w: int, at_top: bool
+) -> list[Rect]:
+    """Equal slots across ``row``, each with a centered card."""
+    if count == 0:
+        return []
+    slot = row.w / count
+    card_w = max(1, int(min(max_w, slot - gap)))
+    y = row.top if at_top else row.bottom - card_h
+    return [
+        Rect(round(row.left + slot * (i + 0.5) - card_w / 2), y, card_w, card_h)
+        for i in range(count)
+    ]

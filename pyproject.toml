@@ -1,7 +1,7 @@
 [project]
 name = "microgrid-fdi-benchmark"
-version = "1.0.0"
-description = "Matched benchmark of MPC and RL microgrid energy management under learned false data injection"
+version = "2.0.0"
+description = "Shared benchmark of MPC and RL microgrid energy management under learned false data injection"
 readme = "README.md"
 license = "MIT"
 authors = [
@@ -15,6 +15,7 @@ dependencies = [
     "matplotlib>=3.11.2",
     "numpy>=2.4.4",
     "pandas>=3.0.6",
+    "pillow>=12.3.0",
     "pygame==2.6.1",
     "pyyaml>=6.0.3",
     "stable-baselines3==2.8.0",
