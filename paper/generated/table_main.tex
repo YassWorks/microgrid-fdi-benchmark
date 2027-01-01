@@ -1,12 +1,17 @@
-\begin{tabular}{lrrrrrrrrrr}
+\begin{tabular}{lrrrrrrrr}
 \toprule
- & \multicolumn{2}{c}{Clean} & \multicolumn{2}{c}{Noise} & \multicolumn{2}{c}{Bias} & \multicolumn{2}{c}{Learned} & \multicolumn{2}{c}{Strongest} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}
-Controller & Cost & ENS & Cost & ENS & Cost & ENS & Cost & ENS & Cost & ENS \\
+ & \multicolumn{4}{c}{Total cost (\$ per day)} & \multicolumn{4}{c}{ENS (kWh per 30 days)} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Attack budget $\varepsilon$ & 0\% & 5\% & 10\% & 20\% & 0\% & 5\% & 10\% & 20\% \\
 \midrule
-MPC & -31.9 & 0.0 & -28.1 & \cellcolor{ensmid}90.3 & -17.8 & \cellcolor{enshigh}889.8 & -27.0 & \cellcolor{enshigh}1241.7 & -27.0 & \cellcolor{enshigh}1241.7 \\
-Robust MPC & -29.0 & 0.0 & -25.7 & 0.0 & -16.2 & 2.8 & -20.3 & 0.0 & -16.2 & 2.8 \\
-SAC & -5.5 \,{\scriptsize$\pm$5.8} & 6.2 \,{\scriptsize$\pm$2.3} & -0.4 \,{\scriptsize$\pm$5.5} & \cellcolor{ensmid}11.2 \,{\scriptsize$\pm$5.5} & 9.8 \,{\scriptsize$\pm$9.0} & \cellcolor{ensmid}18.1 \,{\scriptsize$\pm$5.8} & 13.6 \,{\scriptsize$\pm$5.1} & \cellcolor{ensmid}74.1 \,{\scriptsize$\pm$76.4} & 13.6 \,{\scriptsize$\pm$5.1} & \cellcolor{ensmid}74.1 \,{\scriptsize$\pm$76.4} \\
-Adv. SAC & -6.9 \,{\scriptsize$\pm$3.8} & 5.0 \,{\scriptsize$\pm$2.5} & -2.1 \,{\scriptsize$\pm$4.3} & 8.0 \,{\scriptsize$\pm$1.2} & 0.6 \,{\scriptsize$\pm$2.8} & \cellcolor{ensmid}20.7 \,{\scriptsize$\pm$10.0} & 14.9 \,{\scriptsize$\pm$7.0} & \cellcolor{ensmid}39.0 \,{\scriptsize$\pm$15.8} & 14.9 \,{\scriptsize$\pm$7.0} & \cellcolor{ensmid}39.0 \,{\scriptsize$\pm$15.8} \\
+Rule & 21.9 {\scriptsize [9.0, 35.2]} & 27.1 {\scriptsize [14.3, 39.9]} & 32.0 {\scriptsize [19.3, 44.7]} & 44.0 {\scriptsize [27.4, 60.4]} & \cellcolor{ensmid}20.8 & \cellcolor{ensmid}19.1 & \cellcolor{ensmid}17.8 & \cellcolor{enshigh}85.2 \\
+MPC & $-$31.9 {\scriptsize [$-$44.4, $-$19.3]} & $-$18.1 {\scriptsize [$-$30.7, $-$5.6]} & 3.5 {\scriptsize [$-$8.9, 16.1]} & 68.6 {\scriptsize [56.7, 80.7]} & 0.0 & \cellcolor{ensmid}10.8 & \cellcolor{ensmid}31.0 & \cellcolor{enshigh}67.1 \\
+Margin MPC & $-$31.8 {\scriptsize [$-$44.4, $-$19.1]} & $-$20.7 {\scriptsize [$-$32.9, $-$8.5]} & $-$4.5 {\scriptsize [$-$16.0, 6.9]} & 52.8 {\scriptsize [41.5, 64.0]} & 0.0 & 0.0 & 0.0 & \cellcolor{ensmid}35.7 \\
+Robust MPC & $-$29.0 {\scriptsize [$-$41.6, $-$16.4]} & $-$18.1 {\scriptsize [$-$30.3, $-$5.9]} & $-$2.3 {\scriptsize [$-$13.8, 9.3]} & 64.1 {\scriptsize [51.4, 76.8]} & 0.0 & 0.0 & 0.0 & \cellcolor{enshigh}70.0 \\
+SAC & $-$17.8 {\scriptsize [$-$31.9, $-$4.3]} & $-$10.6 {\scriptsize [$-$25.0, 2.9]} & 5.7 {\scriptsize [$-$8.8, 20.2]} & 86.5 {\scriptsize [68.3, 104.8]} & 1.6 & 2.8 & 6.1 & \cellcolor{ensmid}38.3 \\
+Adv. SAC & $-$16.8 {\scriptsize [$-$30.8, $-$3.3]} & $-$12.4 {\scriptsize [$-$26.2, 0.8]} & 3.3 {\scriptsize [$-$10.6, 16.6]} & 69.6 {\scriptsize [50.0, 89.5]} & 2.0 & 2.8 & 4.6 & \cellcolor{ensmid}20.5 \\
+\midrule
+Margin MPC, $30\kw$ & $-$31.1 {\scriptsize [$-$44.0, $-$18.5]} & $-$20.7 {\scriptsize [$-$32.9, $-$8.5]} & $-$4.6 {\scriptsize [$-$16.0, 7.0]} & 44.8 {\scriptsize [35.1, 54.7]} & 0.4 & 0.3 & 0.0 & 0.0 \\
+Robust MPC, $\eps_r=0.2$ & $-$24.1 {\scriptsize [$-$37.0, $-$11.4]} & $-$14.1 {\scriptsize [$-$26.5, $-$1.7]} & $-$0.2 {\scriptsize [$-$11.9, 11.5]} & 39.0 {\scriptsize [28.3, 49.7]} & 2.0 & 2.0 & 0.0 & 0.0 \\
 \bottomrule
 \end{tabular}

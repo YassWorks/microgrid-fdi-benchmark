@@ -1,6 +1,6 @@
 # Reproduce the paper
 
-Every number, table and figure in the paper comes from `results/main/episodes.csv`. This page lists the commands that produce the models, that file, and the PDF. Run everything from the repo root.
+Every number, table and figure in the paper comes from the `episodes.csv` files in `results/`: `main` for the paper's tables, `margin_30` for the 30 kW margin and `backup` for the plant with battery discharge. This page lists the commands that produce the models, that file, and the PDF. Run everything from the repo root.
 
 The results are in the repo and the trained models are a release asset, so you can start at step 3 (evaluation) or step 4 (figures).
 
@@ -13,10 +13,10 @@ uv run pytest -q
 
 ## Trained models
 
-Model files are not tracked by git. The SAC controllers and attackers behind the paper are in `models.zip`, attached to release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0). Download it and unpack it at the repo root, which fills `models/`:
+Model files are not tracked by git. The SAC controllers and attackers behind the paper are in `models.zip`, attached to release [v2.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v2.0.0). Download it and unpack it at the repo root, which fills `models/`:
 
 ```bash
-gh release download v1.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip
+gh release download v2.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip
 uv run python -m zipfile -e models.zip .
 ```
 
@@ -53,7 +53,16 @@ Every controller faces every scripted attack and every learned attacker at every
 SAC="$(echo models/rl_s{0..4} models/rl_adv_s{0..4})"
 ATTACKERS="$(ls models/atk_*.zip | sed 's/\.zip$//')"
 uv run python -m app.scripts.evaluate --out results/main --episodes 30 --workers 8 \
-    --controllers rule mpc mpc_headroom_20 mpc_robust mpc_headroom_30 mpc_robust_05 mpc_robust_20 mpc_misforecast $SAC \
+    --controllers rule mpc mpc_headroom_20 mpc_robust mpc_robust_05 mpc_robust_20 mpc_misforecast $SAC \
+    --attacks noise bias_optimistic bias_pessimistic $ATTACKERS \
+    --epsilons 0.05 0.1 0.2
+```
+
+The 30 kW margin was evaluated last, after a fix that solves an hour again when the LP solver stalls. It has its own folder, because its provenance names a later commit. The fix only acts in hours that used to stop the run with an error, so it cannot change the other results:
+
+```bash
+uv run python -m app.scripts.evaluate --out results/margin_30 --episodes 30 --workers 8 \
+    --controllers mpc_headroom_30 \
     --attacks noise bias_optimistic bias_pessimistic $ATTACKERS \
     --epsilons 0.05 0.1 0.2
 ```
@@ -71,14 +80,21 @@ uv run python -m app.scripts.evaluate --out results/backup --backup-discharge --
 - The output folder holds `episodes.csv` and `provenance.json` (command, commit, config, model hashes, package versions).
 - `--append` keeps the scenarios already saved and runs only the missing ones.
 - A scenario is deterministic given its seed on one machine. On another machine the solver can pick a different one of several equally cheap plans, so attacked MPC runs can differ in single episodes.
-- The first run takes about 25 CPU core hours. Set `OMP_NUM_THREADS=1` so that the workers do not compete for threads.
+- The first run takes about 30 CPU core hours. Set `OMP_NUM_THREADS=1` so that the workers do not compete for threads.
 
-`python -m app.scripts.shedding_hours` writes the file behind the statements on how often each controller imports at the limit and what the batteries were doing in the hours with shed load.
+This writes the file behind the statements on how often a controller imports at the limit and what the batteries do in the hours with shed load:
+
+```bash
+uv run python -m app.scripts.shedding_hours --out results/main/shedding_hours.csv \
+    --pairs mpc:none mpc_headroom_20:none models/rl_s0:none mpc:models/atk_mpc_robust_r0 \
+    rule:bias_pessimistic rule:none models/rl_s1:models/atk_rl_s1_r0 mpc_robust:none
+```
 
 ## 4. Tables, figures and PDF
 
 ```bash
-uv run python -m app.scripts.make_figures --results results/main --out paper/generated
+uv run python -m app.scripts.make_figures --results results/main results/margin_30 --out paper/generated
+uv run python -m app.scripts.make_figures --results results/backup --out paper/generated/backup
 uv run python -m app.scripts.live_screenshot --out paper/figures/live_view.png --controller mpc \
     --attack models/atk_mpc_robust_r0 --epsilon 0.1 --hour 115 --theme light --size 1390 2200 --scale 2
 cd paper && tectonic main.tex
