@@ -23,9 +23,10 @@ MODELS = Path("models")
 POLICY_SEEDS = range(5)
 SHARED_STEPS = 400_000
 CONTINUED_STEPS = 200_000
-ATTACKER_STEPS = 100_000
+ATTACKER_STEPS = 200_000
+POOL_ATTACKER_STEPS = 100_000
 PART_STEPS = 100_000
-ATTACKERS_PER_CONTROLLER = 3
+ATTACKERS_PER_CONTROLLER = 2
 # Attackers train at the largest tested budget and are evaluated at all of them.
 # Against the plain MPC at a 10% budget, one trained at 20% did more damage on
 # the validation weeks ($32 per day) than one trained at 10% from scratch ($17)
@@ -45,12 +46,12 @@ class Job:
         return MODELS / f"{self.name}.done"
 
 
-def _attacker(name: str, victim: str, seed: int, needs=()) -> Job:
+def _attacker(name: str, victim: str, seed: int, steps: int, needs=()) -> Job:
     options = {"--victim": victim, "--epsilon": ATTACKER_EPSILON, "--seed": seed}
     args = [str(x) for pair in options.items() for x in pair]
     return Job(
         name,
-        ["attacker", *args, "--timesteps", str(ATTACKER_STEPS)],
+        ["attacker", *args, "--timesteps", str(steps)],
         list(needs),
     )
 
@@ -81,7 +82,7 @@ def build_jobs() -> list[Job]:
         pre, attacker = f"rl_pre_s{s}", f"atk_rl_pre_s{s}"
         pool = ["--epsilon", "0.1", "--attackers", f"models/{attacker}"]
         jobs += _controller(pre, s, SHARED_STEPS)
-        jobs.append(_attacker(attacker, f"models/{pre}", s, [pre]))
+        jobs.append(_attacker(attacker, f"models/{pre}", s, POOL_ATTACKER_STEPS, [pre]))
         jobs += _controller(f"rl_s{s}", s, CONTINUED_STEPS, pre)
         jobs += _controller(f"rl_adv_s{s}", s, CONTINUED_STEPS, pre, pool, [attacker])
     victims = [(planner, planner, []) for planner in PLANNERS]
@@ -92,7 +93,9 @@ def build_jobs() -> list[Job]:
     ]
     for run in range(ATTACKERS_PER_CONTROLLER):
         for name, victim, needs in victims:
-            jobs.append(_attacker(f"atk_{name}_r{run}", victim, run, needs))
+            jobs.append(
+                _attacker(f"atk_{name}_r{run}", victim, run, ATTACKER_STEPS, needs)
+            )
     return jobs
 
 

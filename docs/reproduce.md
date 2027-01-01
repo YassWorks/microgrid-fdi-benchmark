@@ -31,9 +31,9 @@ uv run python -m zipfile -e models.zip .
 uv run python -m app.scripts.train_all --workers 8
 ```
 
-This trains the 84 jobs behind the paper: 10 SAC controllers (five seeds, plain and hardened), their five shared starting points, five pool attackers and three attackers against each of the 13 controllers. `--dry-run` lists them. An interrupted run continues where it stopped, and `--only <regex>` trains a part.
+This runs the 71 jobs behind the paper: 10 SAC controllers (five seeds, plain and hardened), their five shared starting points, five pool attackers and two attackers against each of the 13 controllers. `--dry-run` lists them. An interrupted run continues where it stopped, and `--only <regex>` trains a part.
 
-- Every process uses one CPU thread. The full list is 8.4 million steps, about 10 hours on 4 cloud cores.
+- Every process uses one CPU thread. The full list is 9.7 million steps, about 13 hours on 4 cloud cores.
 - Both SAC controllers of a seed have seen 600000 steps, so the hardened one is not simply the better-trained one.
 - Attackers train at a 20% budget and are evaluated at every budget. The saved attacker is the one that did the most damage on the validation weeks (seeds 2000 to 2019).
 - Continuing a controller needs its replay buffer (`<path>_replay.pkl`), which is not published.
