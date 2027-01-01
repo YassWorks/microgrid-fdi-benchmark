@@ -49,7 +49,7 @@ uv run python -m app.scripts.train controller --out models/rl_s0 --seed 0 --time
 
 - Training episodes last one week and start with a random charge in every battery.
 - Settings are in `SAC_KWARGS` and `CONTROLLER_GAMMA` (`app/src/rl/train.py`).
-- The training reward is the hour's cost relative to idle batteries. That difference does not depend on the action, so it changes the noise and not the best policy.
+- The training reward is the hour's cost relative to idle batteries. The idle cost does not depend on the battery actions, so subtracting it changes the noise and not the best policy.
 - Every `--validate-every` steps the policy runs on fixed validation weeks (seeds 2000 to 2019), and `<out>_curve.csv` gets its mean cost in $ per day.
 - Training runs on one CPU thread. Run several seeds in parallel, one process each.
 

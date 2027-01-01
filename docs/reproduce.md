@@ -67,12 +67,13 @@ uv run python -m app.scripts.evaluate --out results/margin_30 --episodes 30 --wo
     --epsilons 0.05 0.1 0.2
 ```
 
-The extra check with a plant that also discharges its batteries before shedding load goes to its own folder:
+The extra check with a plant that also discharges its batteries before shedding load goes to its own folder. It uses 31 of the 37 attackers, without the six trained against the rule and the two protections built for 20%:
 
 ```bash
+BACKUP_ATTACKERS="$(echo "$ATTACKERS" | grep -v -e atk_rule_ -e atk_mpc_headroom_30_ -e atk_mpc_robust_20_)"
 uv run python -m app.scripts.evaluate --out results/backup --backup-discharge --episodes 30 --workers 8 \
     --controllers rule mpc mpc_headroom_20 mpc_robust $SAC \
-    --attacks noise bias_optimistic bias_pessimistic $ATTACKERS \
+    --attacks noise bias_optimistic bias_pessimistic $BACKUP_ATTACKERS \
     --epsilons 0.1 0.2
 ```
 
