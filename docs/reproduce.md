@@ -1,8 +1,8 @@
 # Reproduce the paper
 
-Every number, table and figure in the paper comes from `results/main/episodes.csv`. This page lists the commands that produce the models, that file, and the PDF. Run everything from the repo root.
+Every number, table and figure in the paper comes from `results/main/episodes.csv`. This page lists the commands that produce the models, that file, and the tables and figures. Run everything from the repo root.
 
-The results are in the repo and the trained models are a release asset, so you can start at step 3 (evaluation) or step 4 (figures).
+The trained models and the results are release assets, so you can start at step 3 (evaluation) or step 4 (tables and figures).
 
 ## 0. Setup
 
@@ -11,18 +11,21 @@ uv sync
 uv run pytest -q
 ```
 
-## Trained models
+## Trained models and saved results
 
-Model files are not tracked by git. The 6 SAC controllers and 27 attackers behind the paper are in `models.zip`, attached to release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0). Download it and unpack it at the repo root, which fills `models/`:
+Models and results are not tracked by git. Both are attached to release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0). Download them and unpack them at the repo root:
 
 ```bash
-gh release download v1.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip
+gh release download v1.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip --pattern results.zip
 uv run python -m zipfile -e models.zip .
+uv run python -m zipfile -e results.zip .
 ```
 
+- `models.zip` fills `models/` with the 6 SAC controllers and 27 attackers behind the paper.
+- `results.zip` fills `results/main/` with `episodes.csv`, `provenance.json` and `shedding_hours.csv`. Steps 3 and 4 write to the same folder, so use another `--out` in step 3 to keep the released files for comparison.
 - Each model is two files: `<name>.zip` (the SAC networks) and `<name>_vecnormalize.pkl` (the observation statistics).
 - `results/main/provenance.json` lists the SHA-256 hash of every model file under `models_sha256`.
-- Skip the download if you train the models yourself (steps 1 and 2). Retraining is seeded but is not guaranteed to give identical files on another machine, so use the released files to reproduce the saved results exactly.
+- Skip `models.zip` if you train the models yourself (steps 1 and 2). Retraining is seeded but is not guaranteed to give identical files on another machine, so use the released files to reproduce the saved results exactly.
 - The three starting checkpoints `rl_pre_s*` are not in the archive. They are only needed to train the two SAC controllers, and step 1 creates them.
 
 Training runs on one CPU thread per process. Start the runs of one step in parallel, one process each. On a 2023 laptop one SAC step takes about 35 ms, so 100000 steps take about one hour.
@@ -101,8 +104,8 @@ uv run python -m app.scripts.evaluate --out results/main --append --episodes 30 
 ```
 
 - Each scenario runs 30 episodes of 720 hours on test seeds 1000 to 1029.
-- The output folder holds `episodes.csv` and `provenance.json` (command, commit, config, model hashes, package versions).
-- `--append` keeps the scenarios already saved and runs only the missing ones. The saved `results/main` was built this way in several parts while the last attackers were still training; `provenance.json` lists every part under `earlier_runs`.
+- The output folder holds `episodes.csv` and `provenance.json` (command, commit, uncommitted code changes, config, model hashes, package versions).
+- `--append` keeps the scenarios already saved and runs only the missing ones. The released `results/main` was built this way in several parts while the last attackers were still training; `provenance.json` lists every part under `earlier_runs`.
 - A scenario is deterministic given its seed, so a run in one part or in several gives the same rows.
 - The full run takes about 8 CPU core hours. Set `OMP_NUM_THREADS=1` so that the workers do not compete for threads.
 
@@ -121,14 +124,15 @@ uv run python -m app.scripts.shedding_hours --out results/main/shedding_hours.cs
     models/rl_adv_s2:models/atk_rl_adv_e20_s2
 ```
 
-## 4. Tables, figures and PDF
+## 4. Tables and figures
 
 ```bash
-uv run python -m app.scripts.make_figures --results results/main --out paper/generated
-uv run python -m app.scripts.live_screenshot --out paper/figures/live_view.png --hour 27
-cd paper && tectonic main.tex
+uv run python -m app.scripts.make_figures --results results/main
+uv run python -m app.scripts.live_screenshot --out docs/images/live_view.png --hour 27
 ```
+
+`make_figures` writes the paper's tables (LaTeX) and figures (PDF and PNG) to `results/main/figures/`. Use `--out` for another folder. The budget figure in the README is a copy of `fig_budget.png`.
 
 `live_screenshot` saves the frame of the live renderer shown in the paper: the plain MPC without attack, hour 27 of the episode with seed 1000. It needs no display.
 
-`make_figures` also writes two files behind the tables and figures: `paper/generated/scenario_means.csv` (mean over episodes for every controller, attack and budget) and `paper/generated/family_summary.csv` (mean and spread over the training seeds of each controller family, clean and under its costliest noise, bias, learned and overall attack).
+`make_figures` also writes the data behind them, including `scenario_means.csv` (mean over episodes for every controller, attack and budget) and `family_summary.csv` (mean and spread over the training seeds of each controller family, clean and under its costliest noise, bias, learned and overall attack).

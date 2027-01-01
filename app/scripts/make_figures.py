@@ -1,7 +1,7 @@
 """
-Build the paper's tables, figures and number macros from saved benchmark results.
+Build the paper's tables and figures from saved benchmark results.
 
-    python -m app.scripts.make_figures --results results/main --out paper/generated
+    python -m app.scripts.make_figures --results results/main
 
 Naming conventions read from `episodes.csv`:
 - controllers: `mpc`, `mpc_robust`, `models/rl_s<seed>`, `models/rl_adv_s<seed>`
@@ -396,9 +396,12 @@ def plot_transfer(means: pd.DataFrame, epsilon: float, out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--results", type=Path, default=Path("results/main"))
-    parser.add_argument("--out", type=Path, default=Path("paper/generated"))
+    parser.add_argument(
+        "--out", type=Path, help="Output folder, `figures` in the results by default."
+    )
     parser.add_argument("--epsilon", type=float, default=0.1, help="Reference budget.")
     args = parser.parse_args()
+    args.out = args.out or args.results / "figures"
     args.out.mkdir(parents=True, exist_ok=True)
 
     means = scenario_means(load(args.results))

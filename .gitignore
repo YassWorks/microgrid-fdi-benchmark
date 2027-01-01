@@ -12,14 +12,8 @@ __pycache__/
 .playwright-mcp/
 .claude/*
 !.claude/skills/
+.claude/skills/claim-audit/
 
-# Results: only the run behind the paper is tracked
-results/*
-!results/main/
-
-# LaTeX build files
-paper/*.aux
-paper/*.bbl
-paper/*.blg
-paper/*.log
-paper/*.out
+# Local only: published results are release assets
+paper
+results

@@ -1,7 +1,7 @@
 """
 Save one frame of the live renderer as an image, without opening a window.
 
-    python -m app.scripts.live_screenshot --out paper/figures/live_view.png --hour 27
+    python -m app.scripts.live_screenshot --out docs/images/live_view.png --hour 27
 
 The controller runs without attack from the start of the episode, and the
 frame shows the hour given by `--hour`.

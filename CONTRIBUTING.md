@@ -18,7 +18,7 @@ uv run pytest -q
 
 ## Changes that affect results
 
-A change to the simulator, the costs, a controller, an attacker or `config.yml` can change every number in `results/` and in the paper.
+A change to the simulator, the costs, a controller, an attacker or `config.yml` can change every number in the released results and in the paper.
 
 - Say so in the pull request description.
 - The MPC mirrors the simulator's power balance, limits and costs by hand (`app/src/ems/mpc.py`). Change both sides together.

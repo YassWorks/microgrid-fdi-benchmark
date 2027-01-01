@@ -17,7 +17,7 @@ Match the diff against these rows. A tripped wire means: run the deep check. Re-
 |---|---|---|
 | `microgrid_system.py` `step` | Defines the power balance, unserved load, curtailment and cost for every controller | `test_env.py` balance and cost tests still hold. The MPC rows in `mpc.py` (`_build_model`) mirror the same balance and cost |
 | `microgrid.py` `step` or `_observe` order | The observation must describe the hour the next action dispatches | `test_observation_shows_the_hour_that_is_dispatched_next`. The attacker must act on the observation only, never on the plant |
-| Any `advance`, `reset` or `forecast` in `components/` | The MPC forecasts with the same component classes. A model change without the matching forecast change makes the planner systematically wrong | Recipe 4 in `claim-audit/references/recipes.md`: forecast error should have a mean near 0 |
+| Any `advance`, `reset` or `forecast` in `components/` | The MPC forecasts with the same component classes. A model change without the matching forecast change makes the planner systematically wrong | Step the env for a few hundred hours and compare `MPCEMS._forecast` with the load and generation that follow: the error should have a mean near 0 |
 | Random draws added or removed in a component | Seeds pair scenarios: the same seed must give the same weather for every controller and attack | `test_same_seed_gives_same_weather_whatever_the_controller_does`. Draws must not depend on actions or on the attacker |
 | `observation_spec` | Changes the vector layout for RL controllers and attackers, and the set of readings an attacker can falsify | Saved models invalid. Is the new reading meant to be attackable? |
 | `battery.py`, `storage/base.py` | Charge limits and efficiency are mirrored by hand in the MPC energy rows | Same formulas on both sides, same efficiency direction (charge stores `p * eff`, discharge draws `p / eff`) |
@@ -34,10 +34,10 @@ Match the diff against these rows. A tripped wire means: run the deep check. Re-
 
 | Diff signal | Why dangerous here | Deep check |
 |---|---|---|
-| `attacks/base.py` `perturb` | Defines the threat model in the paper: relative error up to epsilon per reading, clock untouched | `test_attacks.py` budget and clock tests. Paper text describing the budget still true |
+| `attacks/base.py` `perturb` | Defines the threat model in the paper: relative error up to epsilon per reading, clock untouched | `test_attacks.py` budget and clock tests. The budget described in `docs/attacks.md` still true |
 | `rl/envs.py` `AttackEnv` | Attacker training and `RLAttacker` inference must feed the policy the same vector and apply its output the same way | Both use `BaseAttacker.perturb` on `env.true_observation` |
 | A change applied to one controller family only | The comparison requires the same attack, seeds and cost for all controllers | `evaluate_scenario` builds env and attacker the same way for every controller |
-| `rl/train.py` `SAC_KWARGS`, `training_config` | Changes what "the RL controller" and "the learned attacker" mean | Paper text on training settings still true; existing models were trained with the old values |
+| `rl/train.py` `SAC_KWARGS`, `training_config` | Changes what "the RL controller" and "the learned attacker" mean | Training settings in `docs/` still true; existing models were trained with the old values |
 
 ## Evaluation and tests
 

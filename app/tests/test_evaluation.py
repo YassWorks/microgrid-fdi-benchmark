@@ -62,7 +62,8 @@ def test_benchmark_covers_every_controller_attack_pair(config):
     }
 
 
-def test_save_results_writes_episodes_and_provenance(config, tmp_path):
+def test_save_results_writes_episodes_and_provenance(config, tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.argv", [str(tmp_path / "evaluate.py"), "--out", "run"])
     rows = run_benchmark(config, ["mpc"], [CLEAN], seeds=[0])
     out = save_results(rows, tmp_path / "run", config, model_paths=[])
 
@@ -74,6 +75,7 @@ def test_save_results_writes_episodes_and_provenance(config, tmp_path):
     provenance = json.loads((out / "provenance.json").read_text())
     assert provenance["config"]["episode_horizon"] == config["episode_horizon"]
     assert "git_commit" in provenance
+    assert provenance["command"] == "evaluate.py --out run"
 
 
 def test_skipped_scenarios_do_not_run(config):

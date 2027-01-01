@@ -206,9 +206,9 @@ def save_results(
 
     provenance = {
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "command": " ".join(sys.argv),
+        "command": " ".join([Path(sys.argv[0]).name, *sys.argv[1:]]),
         "git_commit": _git("rev-parse", "HEAD"),
-        "git_dirty_files": _git("status", "--short").splitlines(),
+        "git_dirty_files": _git("status", "--short", "--", *CODE_PATHS).splitlines(),
         "config": config,
         "models_sha256": {
             path + suffix: _sha256(Path(path + suffix))

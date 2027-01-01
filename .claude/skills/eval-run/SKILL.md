@@ -33,7 +33,7 @@ uv run python -m app.scripts.evaluate --out results/<run> \
 - `--append` keeps the scenarios already saved in `--out` and runs only the missing ones, for example after training one more attacker. It refuses when `app/src`, `app/scripts/evaluate.py`, `config.yml` or the dependencies differ from the commit of the saved run, or when the seeds differ. `provenance.json` then lists the earlier runs under `earlier_runs`.
 - Rough speed on a laptop core: MPC about 500 to 900 hours per second, RL about 2500. One scenario is `episodes * 720` hours.
 
-Outputs in `results/<run>/`: `episodes.csv` (one row per controller, attack, epsilon and seed) and `provenance.json` (command, git commit and dirty files, full config, sha256 of every model file, package versions).
+Outputs in `results/<run>/`: `episodes.csv` (one row per controller, attack, epsilon and seed) and `provenance.json` (command, git commit and uncommitted code changes, full config, sha256 of every model file, package versions).
 
 ## 3. Report
 
@@ -49,5 +49,5 @@ Keep it short:
 - Report n next to every mean.
 - `operating_cost` excludes the value-of-lost-load charge; `total_cost` includes it. Say which one a number is.
 - A learned attacker was trained against one controller. Against any other controller it is a transfer attack: label it that way.
-- Results are evidence, not conclusions. Do not explain a difference here. That needs a measurement; see the `claim-audit` skill.
-- Ask before committing anything under `results/`.
+- Results are evidence, not conclusions. Do not explain a difference here. That needs a measurement that isolates the cause.
+- Never commit anything under `results/`. The run behind the paper is published as `results.zip` on the release.

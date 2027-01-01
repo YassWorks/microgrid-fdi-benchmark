@@ -25,7 +25,7 @@ Means over 30 test episodes of 30 days. SAC rows are the mean over three trainin
 | SAC | -5.5 | 6.2 | 11 | 74 | 739 |
 | Adversarially trained SAC | -6.9 | 5.0 | 8 | 39 | 467 |
 
-![Energy not served and operating cost against the attack budget](paper/generated/fig_budget.png)
+![Energy not served and operating cost against the attack budget](docs/images/fig_budget.png)
 
 - Plain MPC is the cheapest controller and the most fragile. Under noise, optimistic bias and its strongest learned attacker at a 10% budget, 97 to 98% of the energy it sheds is shed in hours in which it charges its batteries.
 - A worst-case constraint (robust MPC) removes this failure for $2.9 per day, up to the attack budget it is built for and not beyond. Inside that budget only the pessimistic bias leaves any shed load (2.8 kWh, most of it in one episode).
@@ -33,7 +33,7 @@ Means over 30 test episodes of 30 days. SAC rows are the mean over three trainin
 - Adversarial training lowers the cost of SAC under the scripted attacks it was trained with. Against attackers trained afterwards its protection is inconsistent: much better for one training seed, equal or worse for the other two.
 - Scripted attacks alone understate the shed load of SAC. At a 20% budget the learned attackers shed 2 to 15 times more, depending on the policy.
 
-The paper is in [paper/main.pdf](paper/main.pdf). Every number comes from [results/main/episodes.csv](results/main/episodes.csv); [paper/generated/](paper/generated/) holds the tables, figures and summary files built from it.
+Every number comes from the per-episode results in `results.zip`, attached to release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0). `make_figures` builds the tables, figures and summary files from them.
 
 Limits to keep in mind: one simulated single-bus microgrid, SAC trained for 250,000 steps on three seeds, and attackers that are not required to hide from a detector. A learned attacker shows damage that is possible, not the worst case.
 
@@ -57,15 +57,16 @@ uv run python -m app.main
 
 The live view shows the power flows of every hour and the decisions of the controller:
 
-![Live view of the simulated microgrid](paper/figures/live_view.png)
+![Live view of the simulated microgrid](docs/images/live_view.png)
 
 ## Reproduce the paper
 
-[docs/reproduce.md](docs/reproduce.md) lists every command: training the controllers and attackers, the evaluation run, and building the tables, figures and PDF. The per-episode results are in [results/main/](results/main/). The trained models used in the paper are not in git: they are the `models.zip` asset of release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0), unpacked into `models/`. With both, the evaluation and the figures can be rebuilt without training.
+This repository is the code behind the paper. [docs/reproduce.md](docs/reproduce.md) lists every command: training the controllers and attackers, the evaluation run, and building the tables and figures. The trained models and the per-episode results are not in git: they are the `models.zip` and `results.zip` assets of release [v1.0.0](https://github.com/YassWorks/microgrid-fdi-benchmark/releases/tag/v1.0.0), unpacked into `models/` and `results/main/`. With both, the evaluation and the figures can be rebuilt without training.
 
 ```bash
-gh release download v1.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip
+gh release download v1.0.0 --repo YassWorks/microgrid-fdi-benchmark --pattern models.zip --pattern results.zip
 uv run python -m zipfile -e models.zip .
+uv run python -m zipfile -e results.zip .
 ```
 
 ## How it works
@@ -91,8 +92,7 @@ app/src/evaluation/      Benchmark runner, per-episode results, provenance
 app/scripts/             train, evaluate, make_figures, shedding_hours, attack_profile, live_screenshot
 app/tests/               Test suite
 models/                  Trained controllers and attackers (not in git, see the v1.0.0 release)
-results/                 Saved benchmark results
-paper/                   LaTeX source of the paper
+results/                 Saved benchmark results (not in git, see the v1.0.0 release)
 docs/                    Documentation
 ```
 
