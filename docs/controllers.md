@@ -13,7 +13,11 @@ Named controllers live under `controllers` in `config.yml` and are built with `b
 - Constraints: power balance, battery energy balance and limits, grid limits.
 - Solver: HiGHS (`highspy`). The model is built once and only its bounds and costs change between hours.
 
-Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`, `import_margin_kw`.
+Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`, `import_margin_kw`, `persistence_scale`.
+
+`mpc_misforecast` is the plain planner with half the true persistence in its forecasts. It shows how much of the planner's advantage comes from knowing the exact process parameters.
+
+`mpc_headroom_10`, `mpc_headroom_20` and `mpc_headroom_30` are the plain planner with `import_margin_kw` at 10, 20 and 30 kW: it plans as if the import limit were that much lower. They are the simplest defense against false readings and the baseline the robust MPC has to beat. On the validation weeks, 20 kW had the lowest mean cost over no attack, noise and both biases at a 10% budget, and 30 kW at a 20% budget.
 
 ## Robust MPC (`robust_epsilon > 0`)
 
@@ -22,6 +26,10 @@ Same planner, plus a worst-case requirement: the battery plan must keep the impo
 - For the current hour this means: no falsification within the budget can cause unserved load, as long as the batteries can deliver the plan.
 - If the plan cannot meet the requirement in the current hour, the missing power is added to the battery requests anyway. A battery delivers what it physically holds, so an attacker cannot hide stored energy by under-reporting the charge.
 - The cost of the protection is a higher bill when nobody attacks.
+
+## Rule (`type: rule`)
+
+`SelfConsumptionEMS` (`app/src/ems/rule.py`) charges the batteries with the reported surplus of generation and discharges them to cover a reported deficit. It is a reference that shows how much the planners and the SAC policies gain over a rule without a model or training.
 
 ## RL (`type: rl`)
 
@@ -40,7 +48,9 @@ uv run python -m app.scripts.train controller --out models/rl_s0 --seed 0 --time
 ```
 
 - Training episodes last one week and start with a random charge in every battery.
-- Settings are in `SAC_KWARGS` (`app/src/rl/train.py`).
+- Settings are in `SAC_KWARGS` and `CONTROLLER_GAMMA` (`app/src/rl/train.py`).
+- The training reward is the hour's cost relative to idle batteries. The idle cost does not depend on the battery actions, so subtracting it changes the noise and not the best policy.
+- Every `--validate-every` steps the policy runs on fixed validation weeks (seeds 2000 to 2019), and `<out>_curve.csv` gets its mean cost in $ per day.
 - Training runs on one CPU thread. Run several seeds in parallel, one process each.
 
 ## Adversarial training
