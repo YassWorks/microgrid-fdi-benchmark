@@ -32,7 +32,16 @@ ATTACKERS_PER_CONTROLLER = 2
 # the validation weeks ($32 per day) than one trained at 10% from scratch ($17)
 # or continued at 10% from the 20% one ($20).
 ATTACKER_EPSILON = 0.2
-PLANNERS = ("mpc", "mpc_robust", "mpc_headroom_20")
+# Every controller without training. `mpc_headroom_30` and `mpc_robust_20` are the
+# two protections sized for a 20% budget.
+PLANNERS = (
+    "mpc",
+    "mpc_robust",
+    "mpc_headroom_20",
+    "rule",
+    "mpc_headroom_30",
+    "mpc_robust_20",
+)
 
 
 @dataclass

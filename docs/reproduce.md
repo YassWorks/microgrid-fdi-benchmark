@@ -31,9 +31,9 @@ uv run python -m zipfile -e models.zip .
 uv run python -m app.scripts.train_all --workers 8
 ```
 
-This runs the 71 jobs behind the paper: 10 SAC controllers (five seeds, plain and hardened), their five shared starting points, five pool attackers and two attackers against each of the 13 controllers. `--dry-run` lists them. An interrupted run continues where it stopped, and `--only <regex>` trains a part.
+This runs the 77 jobs behind the paper: 10 SAC controllers (five seeds, plain and hardened), their five shared starting points, five pool attackers and two attackers against each of the 16 controllers (the ten SAC policies, five planners and the rule). `--dry-run` lists them. An interrupted run continues where it stopped, and `--only <regex>` trains a part.
 
-- Every process uses one CPU thread. The full list is 9.7 million steps, about 13 hours on 4 cloud cores.
+- Every process uses one CPU thread. The full list is 10.9 million steps, about 15 hours on 4 cloud cores.
 - Both SAC controllers of a seed have seen 600000 steps, so the hardened one is not simply the better-trained one.
 - Attackers train at a 20% budget and are evaluated at every budget. The saved attacker is the one that did the most damage on the validation weeks (seeds 2000 to 2019).
 - Continuing a controller needs its replay buffer (`<path>_replay.pkl`), which is not published.
@@ -53,7 +53,7 @@ Every controller faces every scripted attack and every learned attacker at every
 SAC="$(echo models/rl_s{0..4} models/rl_adv_s{0..4})"
 ATTACKERS="$(ls models/atk_*.zip | sed 's/\.zip$//')"
 uv run python -m app.scripts.evaluate --out results/main --episodes 30 --workers 8 \
-    --controllers mpc mpc_headroom_20 mpc_robust mpc_robust_05 mpc_robust_20 mpc_misforecast $SAC \
+    --controllers rule mpc mpc_headroom_20 mpc_robust mpc_headroom_30 mpc_robust_05 mpc_robust_20 mpc_misforecast $SAC \
     --attacks noise bias_optimistic bias_pessimistic $ATTACKERS \
     --epsilons 0.05 0.1 0.2
 ```
@@ -62,7 +62,7 @@ The extra check with a plant that also discharges its batteries before shedding 
 
 ```bash
 uv run python -m app.scripts.evaluate --out results/backup --backup-discharge --episodes 30 --workers 8 \
-    --controllers mpc mpc_headroom_20 mpc_robust $SAC \
+    --controllers rule mpc mpc_headroom_20 mpc_robust $SAC \
     --attacks noise bias_optimistic bias_pessimistic $ATTACKERS \
     --epsilons 0.1 0.2
 ```
@@ -79,10 +79,19 @@ uv run python -m app.scripts.evaluate --out results/backup --backup-discharge --
 
 ```bash
 uv run python -m app.scripts.make_figures --results results/main --out paper/generated
-uv run python -m app.scripts.live_screenshot --out paper/figures/live_view.png --hour 27
+uv run python -m app.scripts.live_screenshot --out paper/figures/live_view.png --controller mpc \
+    --attack models/atk_mpc_robust_r0 --epsilon 0.1 --hour 115 --theme light --size 1390 2200 --scale 2
 cd paper && tectonic main.tex
 ```
 
-`live_screenshot` saves the frame of the live renderer shown in the paper: the plain MPC without attack, the 27th hour of the episode with seed 1000. It needs no display. `--attack` takes a scripted attack or the path of a saved attacker, and `--theme light --size 2000 1920 --scale 2` gives a version that stays readable in print.
+`live_screenshot` saves the frame of the live renderer shown in the paper: the plain MPC under a learned attack at a 10% budget, in the 115th hour of the episode with seed 1000, in which it sheds 7.2 kWh. It needs no display. The paper shows the upper part of the image.
 
-`make_figures` also writes two files behind the tables and figures: `paper/generated/scenario_means.csv` (mean over episodes for every controller, attack and budget) and `paper/generated/family_summary.csv` (mean and spread over the training seeds of each controller family, clean and under its costliest noise, bias, learned and overall attack).
+`make_figures` also writes the files behind the numbers in the text, all in `paper/generated/`:
+
+- `scenario_means.csv`: mean over episodes for every controller, attack and budget.
+- `family_summary.csv`: mean, spread over the SAC policies and 95% interval of every controller family, clean and under its costliest attack of each kind.
+- `paired_gaps.csv`: differences in total cost between two families over the same test months, with 95% intervals.
+- `sac_seeds.csv`: every SAC policy on its own.
+- `lost_load_price.csv`: total cost at the reference budget for other prices of lost load.
+
+Two figures are not in the paper: `fig_transfer` (shed load for every attack source and controller family) and `fig_curves` (learning curves on the validation weeks).

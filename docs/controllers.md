@@ -17,7 +17,7 @@ Keyword arguments in `config.yml`: `horizon`, `terminal_value`, `robust_epsilon`
 
 `mpc_misforecast` is the plain planner with half the true persistence in its forecasts. It shows how much of the planner's advantage comes from knowing the exact process parameters.
 
-`mpc_headroom_10`, `mpc_headroom_20` and `mpc_headroom_30` are the plain planner with `import_margin_kw` at 10, 20 and 30 kW: it plans as if the import limit were that much lower. They are the simplest defense against false readings and the baseline the robust MPC has to beat.
+`mpc_headroom_10`, `mpc_headroom_20` and `mpc_headroom_30` are the plain planner with `import_margin_kw` at 10, 20 and 30 kW: it plans as if the import limit were that much lower. They are the simplest defense against false readings and the baseline the robust MPC has to beat. On the validation weeks, 20 kW had the lowest mean cost over no attack, noise and both biases at a 10% budget, and 30 kW at a 20% budget.
 
 ## Robust MPC (`robust_epsilon > 0`)
 
