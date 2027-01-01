@@ -129,9 +129,12 @@ def test_attacker_reward_can_be_measured_against_idle_batteries(config):
     still = np.zeros(plain.action_space.shape, dtype=np.float32)
     plain.reset(seed=3)
     relative.reset(seed=3)
-    cost = plain.step(still)[1]
-    idle = plain.env._last_output["idle_cost"]
-    assert relative.step(still)[1] == pytest.approx(cost - idle)
+
+    idle = ControlEnv(build_env(config))
+    idle.reset(seed=3)
+    idle_cost = -idle.step(np.zeros(3, dtype=np.float32))[1]
+    gap = plain.step(still)[1] - relative.step(still)[1]
+    assert gap == pytest.approx(idle_cost)
 
 
 def test_attacker_continues_from_a_saved_attacker(config, tmp_path, monkeypatch):
