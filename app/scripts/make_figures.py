@@ -24,6 +24,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+# Embed outline fonts. Publishers reject the bitmap-like default (Type 3).
+plt.rcParams["pdf.fonttype"] = 42
+
 FAMILIES = ["rule", "mpc", "mpc_headroom_20", "mpc_robust", "rl", "rl_adv"]
 LABELS = {
     "rule": "Rule",

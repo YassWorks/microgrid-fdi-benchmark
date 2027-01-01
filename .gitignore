@@ -13,9 +13,11 @@ __pycache__/
 .claude/*
 !.claude/skills/
 
-# Results: only the run behind the paper is tracked
+# Results: only the runs behind the paper are tracked
 results/*
 !results/main/
+!results/margin_30/
+!results/backup/
 
 # LaTeX build files
 paper/*.aux
