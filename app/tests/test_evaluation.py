@@ -39,6 +39,7 @@ def test_unserved_energy_from_charging_at_the_limit_is_avoidable(config):
             }
 
     config["episode_horizon"] = 2
+    config["grid"]["charge_interlock"] = False
     totals = run_episode(build_env(config), ChargeHard(), seed=0)
     assert totals["unserved_kwh"] > 0
     assert totals["avoidable_unserved_kwh"] == totals["unserved_kwh"]
@@ -103,6 +104,7 @@ def test_extending_a_saved_run_keeps_its_rows_and_records(config, tmp_path):
 
 def test_shedding_profile_splits_the_shed_energy_by_battery_state(config):
     config["episode_horizon"] = 168
+    config["grid"]["charge_interlock"] = False
     profile = shedding_profile(config, "mpc", "bias_optimistic", 0.2, seeds=[0])
     assert profile["unserved_kwh"] > 0
     shares = (

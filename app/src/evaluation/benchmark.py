@@ -29,7 +29,10 @@ EPISODE_FIELDS = [
     "export_kwh",
     "curtailed_kwh",
     "spilled_kwh",
+    "interlock_kwh",
+    "backup_kwh",
     "battery_throughput_kwh",
+    "load_kwh",
     "mean_soc",
 ]
 
@@ -99,6 +102,9 @@ def run_episode(env, ems, seed: int) -> dict:
         totals["export_kwh"] += max(0.0, -info["grid_power"])
         totals["curtailed_kwh"] += info["curtailed_kwh"]
         totals["spilled_kwh"] += info["spilled_kwh"]
+        totals["interlock_kwh"] += info["interlock_kwh"]
+        totals["backup_kwh"] += info["backup_kwh"]
+        totals["load_kwh"] += info["load_demand"]
         totals["battery_throughput_kwh"] += info["battery_throughput_kwh"]
     totals["mean_soc"] /= totals["hours"]
     return totals

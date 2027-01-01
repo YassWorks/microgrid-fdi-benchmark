@@ -50,6 +50,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument(
+        "--backup-discharge",
+        action="store_true",
+        help="Turn on grid.backup_discharge: batteries discharge before load is shed.",
+    )
+    parser.add_argument(
         "--append",
         action="store_true",
         help="Keep the scenarios saved in --out and run only the missing ones.",
@@ -57,8 +62,10 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_saved_run(out: Path, seeds: list[int]) -> tuple[list[dict], dict | None]:
-    """Rows and provenance of the run in ``out``, checked to be extendable with ``seeds``."""
+def load_saved_run(
+    out: Path, seeds: list[int], grid: dict
+) -> tuple[list[dict], dict | None]:
+    """Rows and provenance of the run in ``out``, checked to be extendable with ``seeds`` and ``grid``."""
     if not (out / "episodes.csv").exists():
         return [], None
     rows, provenance = load_results(out)
@@ -66,12 +73,16 @@ def load_saved_run(out: Path, seeds: list[int]) -> tuple[list[dict], dict | None
         raise SystemExit("--append needs the episode seeds of the saved run.")
     if code_changed_since(provenance["git_commit"]):
         raise SystemExit("--append needs the code and config of the saved run.")
+    if provenance["config"]["grid"] != grid:
+        raise SystemExit("--append needs the grid settings of the saved run.")
     return rows, provenance
 
 
 def main() -> None:
     args = parse_args()
     config = load_config(args.config)
+    if args.backup_discharge:
+        config["grid"]["backup_discharge"] = True
     model_paths = []
 
     for controller in args.controllers:
@@ -90,7 +101,9 @@ def main() -> None:
             attacks.append({"name": attack, "spec": {**base, "epsilon": epsilon}})
 
     seeds = list(range(args.seed_start, args.seed_start + args.episodes))
-    saved, previous = load_saved_run(args.out, seeds) if args.append else ([], None)
+    saved, previous = (
+        load_saved_run(args.out, seeds, config["grid"]) if args.append else ([], None)
+    )
     skip = frozenset(
         (row["controller"], row["attack"], float(row["epsilon"])) for row in saved
     )

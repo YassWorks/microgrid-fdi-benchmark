@@ -1,0 +1,14 @@
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{$\varepsilon=0.1$} & \multicolumn{4}{c}{$\varepsilon=0.2$} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Controller & Noise & Bias & Own & Transfer & Noise & Bias & Own & Transfer \\
+\midrule
+Rule & 22.6 & 29.9 & -- & 27.5 & 23.9 & 44.0 & -- & 33.1 \\
+MPC & $-$27.6 & $-$12.9 & $-$4.8 & $-$3.8 & $-$20.6 & 4.5 & 47.4 & 48.4 \\
+Margin MPC & $-$27.5 & $-$13.1 & $-$4.5 & $-$5.8 & $-$20.7 & 4.7 & 46.6 & 44.3 \\
+Robust MPC & $-$25.7 & $-$15.3 & $-$4.1 & $-$2.3 & $-$19.6 & 2.7 & 41.5 & 42.3 \\
+SAC & $-$16.1 & 0.0 & 1.4 & $-$8.5 & $-$10.3 & 20.5 & 75.3 & 22.2 \\
+Adv. SAC & $-$15.5 & $-$9.4 & 2.2 & $-$9.8 & $-$10.9 & 3.8 & 63.3 & 10.4 \\
+\bottomrule
+\end{tabular}

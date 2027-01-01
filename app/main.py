@@ -1,6 +1,12 @@
 """Run the controller and attacker named under `live` in config.yml in the Pygame renderer."""
 
-from app.src.factory import build_attacker, build_ems, build_env, load_config
+from app.src.factory import (
+    build_attacker,
+    build_ems,
+    build_env,
+    describe_run,
+    load_config,
+)
 
 
 def main() -> None:
@@ -8,7 +14,12 @@ def main() -> None:
     live = config["live"]
 
     env = build_env(
-        config, attacker=build_attacker(live.get("attacker")), render_mode="human"
+        config,
+        attacker=build_attacker(live.get("attacker")),
+        render_mode="human",
+        render_options={
+            "caption": describe_run(live["controller"], live.get("attacker"))
+        },
     )
     ems = build_ems(config, live["controller"])
 

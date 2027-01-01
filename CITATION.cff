@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this benchmark, please cite it as below."
-title: "Optimization versus Reinforcement Learning for Microgrid Energy Management under Learned False Data Injection: A Matched Benchmark"
+title: "Optimization versus Reinforcement Learning for Microgrid Energy Management under Learned False Data Injection: A Shared Benchmark"
 type: software
 authors:
   - family-names: Kallel
@@ -11,5 +11,5 @@ authors:
     affiliation: "National Institute of Applied Science and Technology (INSAT), University of Carthage"
 repository-code: "https://github.com/YassWorks/microgrid-fdi-benchmark"
 license: MIT
-version: "1.0.0"
-date-released: "2026-11-29"
+version: "2.0.0"
+date-released: "2027-01-01"

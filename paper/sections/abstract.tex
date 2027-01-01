@@ -1,16 +1,7 @@
-% Full-width abstract below the author block; read before \maketitle.
-\newcommand{\abstractblock}{%
-\begin{center}
-\begin{tcolorbox}[width=0.9\textwidth, colback=mpcblue!4, colframe=mpcblue!80!black, boxrule=0pt, leftrule=2.5pt, arc=0pt, left=10pt, right=10pt, top=7pt, bottom=7pt]
-{\centering\large\bfseries Abstract\par}
-\vspace{5pt}
-\small
-Microgrid energy management systems act on sensor readings that an attacker can falsify. Optimization-based and reinforcement learning (RL) controllers have each been attacked in separate studies, with different systems, attack budgets and metrics. We compare them under matched conditions: one simulated microgrid, one cost function, one observation and one relative error budget on every reading. A model predictive controller (MPC), a robust MPC, a Soft Actor-Critic (SAC) policy and an adversarially trained SAC policy face random noise, constant bias and SAC attackers trained against each of them. Without attack, MPC is cheaper than SAC by $22$ to $33\,\$$ per day in operating cost. With a 10\% budget it sheds up to $1242\kwh$ of load in 30 days, almost all of it while charging its batteries at the import limit on false readings; SAC sheds $74\kwh$ on average, mostly in the same way. A worst-case constraint removes this failure for $2.9\,\$$ per day up to its design budget and not beyond it. Adversarial training lowers the cost of SAC under the attacks it was trained with, but its protection against newly trained attackers is inconsistent across training seeds. Learned attackers decide the picture for SAC: at a 20\% budget they shed 2 to 15 times more load than the scripted attacks, depending on the policy. Code, models and results are public.
-\par\vspace{5pt}
-\noindent\textbf{Index terms:} microgrid, energy management, false data injection, model predictive control, reinforcement learning, adversarial robustness.
-\end{tcolorbox}
-\end{center}
-\vspace{0.5\baselineskip}}
-\makeatletter
-\apptocmd{\@maketitle}{\abstractblock}{}{}
-\makeatother
+\begin{abstract}
+Microgrid energy management systems act on sensor readings that an attacker can falsify. Optimization-based and reinforcement learning (RL) controllers have each been attacked in separate studies, with different systems, attack budgets and metrics. We compare them on one simulated microgrid with one cost function, one observation and one relative error budget on every reading. A model predictive controller (MPC), an MPC with a fixed safety margin, a robust MPC, a Soft Actor-Critic (SAC) policy and an adversarially trained SAC policy face noise, constant bias and SAC attackers trained with the same effort against each of them. Because a local interlock stops battery charging before load is shed, a 10\% attack costs mostly money: the plain MPC sheds at most $31\kwh$ per month, and the MPC with a $20\kw$ margin almost nothing. That margin costs nothing measurable without attack and makes the MPC cheaper than the other four controllers under the strongest attack found at every budget. At 20\% none of the five does well: even a rule that ignores prices ends up cheaper. A robust MPC built for that budget is the best there but costs $7.7\,\$$ per day when nobody attacks; a margin of $30\kw$ gets more than half of that benefit for $0.6\,\$$. The ranking depends on the attacker: with scripted attacks alone, adversarially trained SAC would look best at a 20\% budget, while attackers trained against it put it behind the margin. Code, models and results are public.
+\end{abstract}
+
+\begin{IEEEkeywords}
+microgrid, energy management, false data injection, model predictive control, reinforcement learning, adversarial robustness.
+\end{IEEEkeywords}

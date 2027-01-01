@@ -21,6 +21,7 @@ class WeatherData(BaseWeatherDataComponent):
         self.wind_mean = float(self.config.get("wind_mean", 8.0))
         self._cloud = AR1(rho, self.config.get("cloud_sigma", 0.2))
         self._wind = AR1(rho, self.config.get("wind_sigma", 2.0))
+        self.deviations = (self._cloud, self._wind)
 
     def reset(self, ctx: dict) -> None:
         self._cloud.reset(ctx["rng"])

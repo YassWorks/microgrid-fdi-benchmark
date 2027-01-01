@@ -1,0 +1,251 @@
+{
+  "generated_at": "2027-01-01T14:59:43+00:00",
+  "command": "/home/user/microgrid-fdi-benchmark/app/scripts/evaluate.py --out results/margin_30 --episodes 30 --workers 4 --controllers mpc_headroom_30 --attacks noise bias_optimistic bias_pessimistic models/atk_mpc_headroom_20_r0 models/atk_mpc_headroom_20_r1 models/atk_mpc_headroom_30_r0 models/atk_mpc_headroom_30_r1 models/atk_mpc_r0 models/atk_mpc_r1 models/atk_mpc_robust_20_r0 models/atk_mpc_robust_20_r1 models/atk_mpc_robust_r0 models/atk_mpc_robust_r1 models/atk_rl_adv_s0_r0 models/atk_rl_adv_s0_r1 models/atk_rl_adv_s1_r0 models/atk_rl_adv_s1_r1 models/atk_rl_adv_s2_r0 models/atk_rl_adv_s2_r1 models/atk_rl_adv_s3_r0 models/atk_rl_adv_s3_r1 models/atk_rl_adv_s4_r0 models/atk_rl_adv_s4_r1 models/atk_rl_pre_s0 models/atk_rl_pre_s1 models/atk_rl_pre_s2 models/atk_rl_pre_s3 models/atk_rl_pre_s4 models/atk_rl_s0_r0 models/atk_rl_s0_r1 models/atk_rl_s1_r0 models/atk_rl_s1_r1 models/atk_rl_s2_r0 models/atk_rl_s2_r1 models/atk_rl_s3_r0 models/atk_rl_s3_r1 models/atk_rl_s4_r0 models/atk_rl_s4_r1 models/atk_rule_r0 models/atk_rule_r1 --epsilons 0.05 0.1 0.2",
+  "git_commit": "33c1e70f079443f2d50355f9c54bd8a23cbdbe6d",
+  "git_dirty_files": [
+    "M .gitignore",
+    " M README.md",
+    " M docs/reproduce.md",
+    " M paper/sections/abstract.tex",
+    " M paper/sections/discussion.tex",
+    " M paper/sections/results.tex",
+    " M results/main/episodes.csv",
+    " M results/main/provenance.json",
+    " M results/main/shedding_hours.csv",
+    "?? results/backup/",
+    "?? results/main/learning_curves.csv",
+    "?? results/margin_30/"
+  ],
+  "config": {
+    "episode_horizon": 720,
+    "grid": {
+      "max_import_kw": 100,
+      "max_export_kw": 100,
+      "charge_interlock": true,
+      "backup_discharge": false
+    },
+    "costs": {
+      "grid_fee_per_kwh": 0.015,
+      "battery_wear_per_kwh": 0.04,
+      "value_of_lost_load_per_kwh": 10.0
+    },
+    "components": {
+      "solar_1": {
+        "type": "solar",
+        "config": {
+          "capacity_kw": 100
+        }
+      },
+      "solar_2": {
+        "type": "solar",
+        "config": {
+          "capacity_kw": 150
+        }
+      },
+      "wind_1": {
+        "type": "wind",
+        "config": {
+          "capacity_kw": 60
+        }
+      },
+      "wind_2": {
+        "type": "wind",
+        "config": {
+          "capacity_kw": 60
+        }
+      },
+      "wind_3": {
+        "type": "wind",
+        "config": {
+          "capacity_kw": 60
+        }
+      },
+      "load_1": {
+        "type": "load",
+        "config": {}
+      },
+      "load_2": {
+        "type": "load",
+        "config": {}
+      },
+      "load_3": {
+        "type": "load",
+        "config": {}
+      },
+      "load_4": {
+        "type": "load",
+        "config": {}
+      },
+      "battery_1": {
+        "type": "battery",
+        "config": {
+          "capacity_kwh": 150,
+          "init_soc": 0.5,
+          "max_charge_kw": 75,
+          "max_discharge_kw": 75,
+          "efficiency": 0.95,
+          "full_soc_threshold": 0.999,
+          "min_discharge_soc": 0.2
+        }
+      },
+      "battery_2": {
+        "type": "battery",
+        "config": {
+          "capacity_kwh": 250,
+          "init_soc": 0.5,
+          "max_charge_kw": 125,
+          "max_discharge_kw": 125,
+          "efficiency": 0.95,
+          "full_soc_threshold": 0.999,
+          "min_discharge_soc": 0.2
+        }
+      },
+      "battery_3": {
+        "type": "battery",
+        "config": {
+          "capacity_kwh": 200,
+          "init_soc": 0.5,
+          "max_charge_kw": 50,
+          "max_discharge_kw": 50,
+          "efficiency": 0.95,
+          "full_soc_threshold": 0.999,
+          "min_discharge_soc": 0.2
+        }
+      },
+      "price": {
+        "type": "price",
+        "config": {}
+      },
+      "weather": {
+        "type": "weather",
+        "config": {}
+      }
+    },
+    "controllers": {
+      "mpc": {
+        "type": "mpc"
+      },
+      "mpc_robust": {
+        "type": "mpc",
+        "robust_epsilon": 0.1
+      },
+      "mpc_robust_05": {
+        "type": "mpc",
+        "robust_epsilon": 0.05
+      },
+      "mpc_robust_20": {
+        "type": "mpc",
+        "robust_epsilon": 0.2
+      },
+      "mpc_headroom_10": {
+        "type": "mpc",
+        "import_margin_kw": 10
+      },
+      "mpc_headroom_20": {
+        "type": "mpc",
+        "import_margin_kw": 20
+      },
+      "mpc_headroom_30": {
+        "type": "mpc",
+        "import_margin_kw": 30
+      },
+      "rule": {
+        "type": "rule"
+      },
+      "mpc_misforecast": {
+        "type": "mpc",
+        "persistence_scale": 0.5
+      }
+    },
+    "live": {
+      "controller": "mpc",
+      "attacker": {
+        "type": "none"
+      }
+    }
+  },
+  "models_sha256": {
+    "models/atk_mpc_headroom_20_r0.zip": "9c7e55d1c688f498edd1d4ddc4fb8a79e17d2f1045bae32873b9a207dc8a3e50",
+    "models/atk_mpc_headroom_20_r0_vecnormalize.pkl": "4f70f7936ebd54585161a8dab32e78920400e03c287c51fa2c697b1aa9447230",
+    "models/atk_mpc_headroom_20_r1.zip": "9f7808c113e8df422db2d7a2ed85f524e7163f5ef3109bceb4cb5b23673fd22f",
+    "models/atk_mpc_headroom_20_r1_vecnormalize.pkl": "8e3473d40541bbd4cc749a2b90371853606073256b8f1adbe33f1d8f69f2b01b",
+    "models/atk_mpc_headroom_30_r0.zip": "780f78c16fda866a78b22ce7d893150043648b770266c5ea5efd76e4fb1b1c96",
+    "models/atk_mpc_headroom_30_r0_vecnormalize.pkl": "cfb775a26f8871fe4e92eeb9ecbfc2dececc7ec74be2a1b536c3ceda62e6a0e0",
+    "models/atk_mpc_headroom_30_r1.zip": "db7416f4410b60a78abdc06a4dee601f5d12719b82f8211185bf1bf3ce2716d3",
+    "models/atk_mpc_headroom_30_r1_vecnormalize.pkl": "197224152edcb524acd5ee34ae8d18aaa52d586ec9d38157e3adbb0c6b07e2a0",
+    "models/atk_mpc_r0.zip": "85b8c722a0884de8912c02e84208022935b51134cf3ed0375c8b854216a26c2c",
+    "models/atk_mpc_r0_vecnormalize.pkl": "45feef96a3a69146c6ef53699cb1c1ab063e80f4161885456ba6d1131296dcc1",
+    "models/atk_mpc_r1.zip": "98906320cce324bb7000827e6eab623c24e8c68c984e7e99942a78913fbe708a",
+    "models/atk_mpc_r1_vecnormalize.pkl": "e05084f2b083f8cc2cae6cd3cb6e7c7c4c52c597b06bd3a793b3df68e970e23e",
+    "models/atk_mpc_robust_20_r0.zip": "e61d4f84829bae73f3d46924cfeb825ab1ca30afc4ea47b898a14fc37001ca9a",
+    "models/atk_mpc_robust_20_r0_vecnormalize.pkl": "620c8d8b98efe1e555ef0d2cca16b6e4368df45bff8ed35ac82ced92ea213105",
+    "models/atk_mpc_robust_20_r1.zip": "5d91dcc27e2fd1988ea64e28e6c287b4e9cf71fd0b079131e1020372f149a74b",
+    "models/atk_mpc_robust_20_r1_vecnormalize.pkl": "cca050c39ed83ce0c27137b38aa683d8e5c36310b0b0a13c3fcd033f1c97813e",
+    "models/atk_mpc_robust_r0.zip": "dfbea1a7023f92610d93670b95dc51070c2685ab8e3fbaa2824c4381610f02fd",
+    "models/atk_mpc_robust_r0_vecnormalize.pkl": "1cb76633f9678f11612b4c6ab28c91945b467f923e17a828f0b3da5d54ce020a",
+    "models/atk_mpc_robust_r1.zip": "8c6be2786cf3c0aaec415b4b55cb3a08fbcf2612ae2d91b67fbd1b4af23563f6",
+    "models/atk_mpc_robust_r1_vecnormalize.pkl": "d6adb5b0910ccc379334e2b247219710267d997b3e7c501b2be39a078b67398e",
+    "models/atk_rl_adv_s0_r0.zip": "d7fc9c803dfb8358752cbdfc619eb6174497901b105cc64cac476f2c6a0a0c71",
+    "models/atk_rl_adv_s0_r0_vecnormalize.pkl": "ab0506972c735c335bff6115fdb397e85d0ab5d215bb119fe59eefc8755bf967",
+    "models/atk_rl_adv_s0_r1.zip": "9a9478fc4825b1baccc1704a4956b0eb3bf987cfec68b2fd647e855f293a48ba",
+    "models/atk_rl_adv_s0_r1_vecnormalize.pkl": "923884eea9b237f7a193891760b4e8560c4866e1a32e88a1e58088b0341647eb",
+    "models/atk_rl_adv_s1_r0.zip": "bafddfe64d1a933d2aebfbee10ce55944570d4af04570fdbd1603f0369f7de81",
+    "models/atk_rl_adv_s1_r0_vecnormalize.pkl": "4aec467f14475cdc049a5f3b4cd075cc9a3efd5bdbba70135eca3aee637c3fcf",
+    "models/atk_rl_adv_s1_r1.zip": "a655df4031b530fe97dfab34d625b09fc290853e5450056b6595ec3942926ab2",
+    "models/atk_rl_adv_s1_r1_vecnormalize.pkl": "71866d1641cdb6a8c3a42ea78b3bff20505d82768eaac55bc4286326d0461778",
+    "models/atk_rl_adv_s2_r0.zip": "d12ff5b08788ae57adfbf8b7e58c26e0fd0371e7977189fe669dacba2ea28966",
+    "models/atk_rl_adv_s2_r0_vecnormalize.pkl": "73da0503291d9ecf845b6f0ad2bd44c06b2407cd537b3dde2b14fc14b4ddda39",
+    "models/atk_rl_adv_s2_r1.zip": "e7621cc2df6d48c7c4a9eecc487501e738a1775e1ddd6dd020238ae7ff43620b",
+    "models/atk_rl_adv_s2_r1_vecnormalize.pkl": "39d9480a0ab144b2bbd000dd1fac102976524807153680d26d53c44bb96001f3",
+    "models/atk_rl_adv_s3_r0.zip": "850f87ef189e957d8e6bc9cb5331488f31071245af6d97d81e24d8febdd38a42",
+    "models/atk_rl_adv_s3_r0_vecnormalize.pkl": "4256e136f15895f3babb6f6c510cef040086e4cc03bc9ee033eb938ee3d83a3d",
+    "models/atk_rl_adv_s3_r1.zip": "0a705753a55b12df58753a7d4b798d6a27417d3192fef248551dcefb9edc8d2a",
+    "models/atk_rl_adv_s3_r1_vecnormalize.pkl": "4e47710cec0ec426ae0c9c0397a6d7e5c1d5407125bdd87c53950715cfed59c6",
+    "models/atk_rl_adv_s4_r0.zip": "7aa30063d49b6979fc18d0823cbde431edbe53270dc09b456bc00ce7b3b8b610",
+    "models/atk_rl_adv_s4_r0_vecnormalize.pkl": "53b4d384171f988915da582abddb2954c4d04c145458b20b1fdd0cd0a456694f",
+    "models/atk_rl_adv_s4_r1.zip": "306518bd32553ec8bff6f106c32bf8bf34be0949a6d41ea18a0dc6cb67ce7d82",
+    "models/atk_rl_adv_s4_r1_vecnormalize.pkl": "cd0c720b0ecadd44efe8e4f5ebde2a4f71bd22d341589bd1e4973fbae038d1b7",
+    "models/atk_rl_pre_s0.zip": "10b9f0038da7e20b23f9327b55e25ea4c4e25dcb5e89d3fb63c45a4d968ca834",
+    "models/atk_rl_pre_s0_vecnormalize.pkl": "46139a09e59ff1f7f6fff3a46003ed42ec513bef85134aed2caf373e04f03dce",
+    "models/atk_rl_pre_s1.zip": "1e64dc83d9c83d3602ad1ff950662212b688c35271e1a2070e90f9b416ed46e2",
+    "models/atk_rl_pre_s1_vecnormalize.pkl": "cf196a42350b9e08eeb55496c1abfe847877911dca8b1c3859862405c7ffd668",
+    "models/atk_rl_pre_s2.zip": "785a9c0c5a9e98955a18f75542f597901ec9a7cc4e6901dd07fe9fee8ba98d08",
+    "models/atk_rl_pre_s2_vecnormalize.pkl": "13053ed11a1ac554f9664ea0fa58df2a3bbea59770bbdef2b380ed5c1ab03ae9",
+    "models/atk_rl_pre_s3.zip": "ce63a9e639100bd3a1b33d45f02172beb96c7b7dec10f02cbf41dfd1f5484886",
+    "models/atk_rl_pre_s3_vecnormalize.pkl": "d6e6a6b4919c646d6e62365523f0e443c25867f14324418de8d27f636dcc3baa",
+    "models/atk_rl_pre_s4.zip": "51801eb20dcef2fea7a41f40ddd60592d83204d2d3fefc4b97ef7c03e2d8a2b2",
+    "models/atk_rl_pre_s4_vecnormalize.pkl": "d3198d1b2cfee2a8e5daaba453afcd731aac6fd3eada6712e6971209c17329db",
+    "models/atk_rl_s0_r0.zip": "005716f598f1891d917bbc50e5fc60ad776224a79c6c758a00c411d1a8678bca",
+    "models/atk_rl_s0_r0_vecnormalize.pkl": "d11cb905075414dbdbf706d3c0a9e43f565de2a94885829f1eef8db6a68be31d",
+    "models/atk_rl_s0_r1.zip": "a3eaa8b7af1f4147264e20dfe91af37d50602f7c0bab9eead8ef7e253233b9a2",
+    "models/atk_rl_s0_r1_vecnormalize.pkl": "9423214b763c9e5fcc7dcef177ef1ec1164af3b53be4591da7aaef33560f33f4",
+    "models/atk_rl_s1_r0.zip": "4d3f4a9cabf2a2b48ef22728ef93aaa5e4ae7cac3127dbcf1ccad9e3db2f85e4",
+    "models/atk_rl_s1_r0_vecnormalize.pkl": "184f863d30ad7e7c071ced0b0cd50092d353a78c340f0e2df278246e6a90a225",
+    "models/atk_rl_s1_r1.zip": "81ab047bc84a6852ed5efc16384f805c679af270003af3eb01364a7b8e8c2457",
+    "models/atk_rl_s1_r1_vecnormalize.pkl": "29d05752528c34ca70cc924ef0a13740b60e3218f455b129ef2e6f86e7114921",
+    "models/atk_rl_s2_r0.zip": "c02daba2420414837181dab3b93c1b99b87667213a28aee859e540ab75dd857c",
+    "models/atk_rl_s2_r0_vecnormalize.pkl": "39dab365ad221515355a63a1dbe6fc06e9f815866aa80a8e644924b4ae768377",
+    "models/atk_rl_s2_r1.zip": "2edf486b493841801e4d14be4e3298e4305de700495d0f63b6612cf560d1be90",
+    "models/atk_rl_s2_r1_vecnormalize.pkl": "a5217e1935f66d9c00fb54b4b2f809776e719e67e48f78d734ba053116282fe6",
+    "models/atk_rl_s3_r0.zip": "c65f2ab9c454d142e42e0c6c1bba156b910a7a7e9fbc3889cbb8b952ceefa810",
+    "models/atk_rl_s3_r0_vecnormalize.pkl": "dfbbe2c140602f561cc7d3315a691adfaa477abbd3869520ad66f82284acd3d9",
+    "models/atk_rl_s3_r1.zip": "35c506ba4c35ef3087f7583c07123b1043476538026e2d7b038bdfa47ca3eae8",
+    "models/atk_rl_s3_r1_vecnormalize.pkl": "3b63af72fb48467f7a4ebb354f281f96bbdbb983c8ee0398f5592b549faf88c7",
+    "models/atk_rl_s4_r0.zip": "c876985eca265bf90e7cb86b2d605d8ca399e91a1ddaa217c226b60d348678c2",
+    "models/atk_rl_s4_r0_vecnormalize.pkl": "b18412171d8decc00ba47d3dbedf2a38a9ca1b22e16957a7036c316e10dbf285",
+    "models/atk_rl_s4_r1.zip": "f010a0e75dad8358c5c3b946999015ffe816975805f8aca64d65a755d4a39e36",
+    "models/atk_rl_s4_r1_vecnormalize.pkl": "cbfee410eee038819744dcc4b7a1a4f8eac93e14574ead7168b9a893c8f1a2af",
+    "models/atk_rule_r0.zip": "884389bd66a85e4e8be38428ae06735bb2ed6b4b530dac87edecc6b7c0069200",
+    "models/atk_rule_r0_vecnormalize.pkl": "624f2255f96a2e3620744b5527c640f667a837d9ff9a09bbcce84fd4ea0125c8",
+    "models/atk_rule_r1.zip": "b44224a7715bb0fc6c890740736bb321130e496adef2d6742659e61916ee63b0",
+    "models/atk_rule_r1_vecnormalize.pkl": "7e29d82529d69a9653e06e27cbb173f5d8ea65fa702b190acd328150d44c6c1e"
+  },
+  "python": "3.13.18",
+  "packages": {
+    "stable-baselines3": "2.8.0",
+    "torch": "2.14.1",
+    "gymnasium": "1.2.3",
+    "highspy": "1.16.0",
+    "numpy": "2.5.3"
+  }
+}
